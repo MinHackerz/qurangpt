@@ -1,7 +1,7 @@
 'use client';
 
 import { motion, AnimatePresence } from 'framer-motion';
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useHadithManager } from '../hooks/useHadithManager';
 
@@ -54,18 +54,8 @@ export default function ChatSection({
 }: ChatSectionProps) {
   const [sidebarOffset, setSidebarOffset] = useState<number>(0);
   const [isMobile, setIsMobile] = useState<boolean>(false);
-  // Mounted state to safely render random decorative elements
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
   // Hadith management
   useHadithManager();
-
-  // State for language reminder animation
-  const [showLanguageReminder, setShowLanguageReminder] = useState(false);
 
   // Determine current state
   const isDefaultState = !showSummary && !isProcessing; // Show hero section
@@ -112,21 +102,7 @@ export default function ChatSection({
   }, [isMobile]);
 
 
-  // Show language reminder when user starts typing
-  useEffect(() => {
-    if (content.trim().length > 0 && content.trim().length <= 20) {
-      setShowLanguageReminder(true);
-      // Don't auto-hide - let it persist until user sends message
-    } else if (content.trim().length === 0) {
-      setShowLanguageReminder(false);
-    }
-  }, [content]);
-
-  // Handle send wrapper
-  const handleSend = () => {
-    setShowLanguageReminder(false);
-    askQuran();
-  };
+  const handleSend = () => askQuran();
 
   // Lock body scrolling when landing page is visible
   useEffect(() => {
@@ -145,125 +121,61 @@ export default function ChatSection({
 
   return (
     <>
-      {/* Hero Section - Show only in default state — Non-scrollable, top-aligned */}
+      {/* Hero - default state only */}
       {isDefaultState && (
-        <header className="relative z-10 h-[calc(100dvh-180px)] sm:h-[calc(100dvh-120px)] flex flex-col justify-start overflow-hidden pt-[88px] sm:pt-[15px]">
-          <div className="container max-w-4xl mx-auto px-6 chat-hero-container relative">
-
-
-
+        <header className="relative z-10 h-[calc(100dvh-200px)] sm:h-[calc(100dvh-170px)] flex flex-col justify-center overflow-hidden pt-14 sm:pt-0">
+          <div className="max-w-4xl mx-auto px-6 w-full">
             <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.5, ease: "easeOut" }}
-              className="text-center relative z-10"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, ease: 'easeOut' }}
+              className="text-center"
             >
-              {/* Clean, Professional Title */}
-              <div className="mb-8">
-                <h1 className="text-4xl md:text-5xl font-serif tracking-tight text-gray-900 dark:text-white mb-2">
-                  QuranGPT
-                </h1>
-              </div>
+              {(() => {
+                const greeting = getGreetingMessage?.();
+                return greeting ? <div className="mb-5">{greeting}</div> : null;
+              })()}
 
-              {/* Greeting Message */}
-              {getGreetingMessage && getGreetingMessage() && (
-                <div className="mb-6">
-                  {getGreetingMessage()}
-                </div>
-              )}
-
-
-
-              {/* Professional Subtitle */}
-              <p className="text-lg text-gray-500 dark:text-gray-400 max-w-2xl mx-auto mb-8 font-light">
-                AI-powered Islamic knowledge from the Holy Quran
+              <h1 className="text-4xl sm:text-5xl font-serif tracking-tight text-gray-900 dark:text-white">
+                QuranGPT
+              </h1>
+              <p className="mt-3 text-base sm:text-lg text-gray-500 dark:text-gray-400 max-w-xl mx-auto">
+                Ask a question and get answers grounded in the Quran, with tafsir and hadith.
               </p>
 
-              {/* Decorative Islamic ornament divider */}
-              <motion.div
-                initial={{ opacity: 0, scale: 0.8 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.6, delay: 0.5 }}
-                className="flex items-center justify-center gap-3 mb-2"
-              >
-                <div className="h-px w-16 bg-gradient-to-r from-transparent to-amber-300/40 dark:to-amber-500/30" />
-                <span className="text-amber-400/50 dark:text-amber-300/40 text-sm" style={{ animation: 'gentle-float 3s ease-in-out infinite' }}>۞</span>
-                <div className="h-px w-16 bg-gradient-to-l from-transparent to-amber-300/40 dark:to-amber-500/30" />
-              </motion.div>
+              <div className="mt-6 flex items-center justify-center gap-3" aria-hidden="true">
+                <div className="h-px w-12 bg-gradient-to-r from-transparent to-gray-300 dark:to-gray-700" />
+                <span className="text-amber-500/70 dark:text-amber-400/60 text-sm">۞</span>
+                <div className="h-px w-12 bg-gradient-to-l from-transparent to-gray-300 dark:to-gray-700" />
+              </div>
             </motion.div>
           </div>
         </header>
       )}
 
-
-
-
-      {/* Input Section - Always visible, always positioned at bottom */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.3, ease: "easeOut" }}
-        className="mb-0 fixed bottom-0 left-0 right-0 z-50"
-        style={{
-          paddingLeft: !isMobile ? sidebarOffset : 0,
-          // Smooth transition for sidebar open/close
-          transition: 'padding-left 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-          // Advanced mobile touch fixes
-          WebkitTouchCallout: 'none',
-          WebkitUserSelect: 'none',
-          userSelect: 'none',
-          touchAction: 'manipulation',
-          // Ensure proper stacking context
-          isolation: 'isolate',
-          // Prevent iOS zoom on focus
-          fontSize: isMobile ? '16px' : 'inherit'
-        }}
+      {/* Input - fixed to the bottom of the viewport */}
+      <div
+        className="fixed bottom-0 left-0 right-0 z-50 transition-[padding] duration-300"
+        style={{ paddingLeft: !isMobile ? sidebarOffset : 0 }}
       >
-        {/* Input Container Background - Matches main page background with glassmorphism */}
-        <div
-          className="w-full mx-auto px-2 sm:px-0 pt-0 pb-6"
-          style={{
-            // Advanced mobile container fixes
-            position: 'relative',
-            zIndex: 1,
-            // Allow dropdown popups to overflow above
-            overflow: 'visible',
-            // Prevent touch event bubbling issues
-            touchAction: 'manipulation',
-            // Ensure proper rendering on mobile
-            WebkitTransform: 'translateZ(0)',
-            transform: 'translateZ(0)',
-            // Hardware acceleration for smooth interactions
-            willChange: 'transform'
-          }}
-        >
-          {/* Background - Matches page bg for consistency */}
-          <div
-            className="absolute inset-0 !bg-gray-50 dark:!bg-gray-950 !opacity-100 backdrop-blur-[50px] rounded-t-3xl shadow-[0_-15px_30px_rgba(249,250,251,0.8)] dark:shadow-[0_-15px_30px_rgba(3,7,18,0.8)]"
-            style={{
-              pointerEvents: 'none'
-            }}
-          />
+        <div className="relative w-full px-3 sm:px-8 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          {/* Solid backdrop with a soft fade into the content above */}
+          <div className="absolute inset-0 bg-gray-50 dark:bg-gray-950 pointer-events-none" />
+          <div className="absolute inset-x-0 -top-8 h-8 bg-gradient-to-t from-gray-50 dark:from-gray-950 to-transparent pointer-events-none" />
 
-          <div className="w-full max-w-4xl mx-auto relative z-10" style={{ overflow: 'visible' }}>
-
-
-            {/* Language Reminder - Minimal & Professional */}
+          <div className="relative w-full max-w-3xl mx-auto">
             <AnimatePresence>
-              {showLanguageReminder && (
+              {error && !isProcessing && (
                 <motion.div
-                  initial={{ opacity: 0, y: 8 }}
+                  initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.3, ease: "easeOut" }}
-                  className="mb-3 px-1"
+                  exit={{ opacity: 0, y: 6 }}
+                  transition={{ duration: 0.2 }}
+                  role="alert"
+                  className="mb-2 flex items-start gap-2 rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-3.5 py-2.5 text-sm text-red-700 dark:text-red-300"
                 >
-                  <div className="flex items-center justify-center gap-2 py-2">
-                    <div className="w-1 h-1 rounded-full bg-amber-500 animate-pulse" />
-                    <span className="text-xs text-gray-400 dark:text-gray-500 tracking-wide">
-                      Multilingual support enabled
-                    </span>
-                  </div>
+                  <svg className="w-4 h-4 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" /></svg>
+                  <span>{error}</span>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -274,28 +186,38 @@ export default function ChatSection({
               selectedContentTypes={selectedContentTypes}
               onContentTypeChange={onContentTypeChange}
               onSend={handleSend}
-              onReset={resetForm}
+              onReset={showSummary || content.trim() ? resetForm : undefined}
+              onStop={onStopOperation}
               isProcessing={isProcessing}
             />
 
-            {/* Disclaimer & Footer Links */}
-            <div className="text-center mt-2">
-              <p className="text-[10px] sm:text-xs text-gray-400 dark:text-gray-500 font-medium tracking-wide pointer-events-none">
-                AI-generated content may contain errors. Please verify with Islamic scholars.
-              </p>
-              <div className="flex items-center justify-center gap-3 mt-1.5 text-[10px] sm:text-xs text-gray-400 dark:text-gray-500 font-medium tracking-wide">
-                <Link href="/transparency" className="hover:text-amber-600 dark:hover:text-amber-400 transition-colors">
+            <div className="mt-2.5 flex flex-col sm:flex-row items-center justify-center gap-x-3 gap-y-1 text-[11px] sm:text-xs text-gray-400 dark:text-gray-500">
+              <p className="text-center">AI-generated answers may contain errors. Verify with qualified scholars.</p>
+              <span className="hidden sm:inline text-gray-300 dark:text-gray-700" aria-hidden="true">·</span>
+              <div className="flex items-center gap-3">
+                <Link href="/transparency" className="hover:text-gray-700 dark:hover:text-gray-300 transition-colors">
                   Transparency
                 </Link>
-                <span className="text-gray-300 dark:text-gray-700 pointer-events-none">•</span>
-                <a href="https://menajul.vercel.app" target="_blank" rel="noopener noreferrer" className="hover:text-amber-600 dark:hover:text-amber-400 transition-colors">
-                  Developer
+                <span className="text-gray-300 dark:text-gray-700" aria-hidden="true">·</span>
+                <a
+                  href="https://menajul.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group inline-flex items-center gap-1 text-gray-400 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition-colors"
+                >
+                  Crafted by
+                  <span className="font-semibold tracking-tight bg-gradient-to-r from-amber-500 to-amber-700 dark:from-amber-300 dark:to-amber-500 bg-clip-text text-transparent">
+                    Menajul
+                  </span>
+                  <svg className="w-3 h-3 text-amber-600 dark:text-amber-400 opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M7 17L17 7M9 7h8v8" />
+                  </svg>
                 </a>
               </div>
             </div>
           </div>
         </div>
-      </motion.div>
+      </div>
     </>
   );
 }

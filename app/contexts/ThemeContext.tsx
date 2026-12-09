@@ -3,76 +3,90 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 
 type Theme = 'light' | 'dark' | 'system';
+type ResolvedTheme = 'light' | 'dark';
 
 interface ThemeContextType {
+  /** The user's preference (may be "system"). */
   theme: Theme;
+  /** The theme actually applied to the page. */
+  resolvedTheme: ResolvedTheme;
   toggleTheme: () => void;
   setTheme: (theme: Theme) => void;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
+const STORAGE_KEY = 'theme';
+
+function readStoredTheme(): Theme {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'system';
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>('system');
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>('light');
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
+    setThemeState(readStoredTheme());
     setMounted(true);
-    
-    // Check for saved theme preference or default to system preference
-    const savedTheme = (localStorage.getItem('theme') as Theme) || 'system';
-    setThemeState(savedTheme);
   }, []);
 
   useEffect(() => {
     if (!mounted) return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
 
-    const apply = (mode: Theme) => {
-      const effectiveDark = mode === 'dark' || (mode === 'system' && mq.matches);
-      if (effectiveDark) {
-        document.documentElement.classList.add('dark');
-      } else {
-        document.documentElement.classList.remove('dark');
-      }
-      localStorage.setItem('theme', mode);
+    const apply = () => {
+      const isDark = theme === 'dark' || (theme === 'system' && mq.matches);
+      document.documentElement.classList.toggle('dark', isDark);
+      document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+      setResolvedTheme(isDark ? 'dark' : 'light');
     };
 
-    apply(theme);
+    apply();
+    try {
+      localStorage.setItem(STORAGE_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
 
     const handleChange = () => {
-      if (theme === 'system') apply('system');
+      if (theme === 'system') apply();
     };
-
     mq.addEventListener?.('change', handleChange);
     return () => mq.removeEventListener?.('change', handleChange);
   }, [theme, mounted]);
 
-  const toggleTheme = () => {
-    setThemeState(prev => (prev === 'light' ? 'dark' : prev === 'dark' ? 'system' : 'light'));
-  };
+  const toggleTheme = () => setThemeState(resolvedTheme === 'dark' ? 'light' : 'dark');
 
-  const setTheme = (newTheme: Theme) => {
-    setThemeState(newTheme);
-  };
-
-  // Always provide the same structure to prevent hook count mismatch
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme, setTheme }}>
+    <ThemeContext.Provider value={{ theme, resolvedTheme, toggleTheme, setTheme: setThemeState }}>
       {children}
     </ThemeContext.Provider>
   );
 }
 
-export function useTheme() {
+export function useTheme(): ThemeContextType {
   const context = useContext(ThemeContext);
   if (context === undefined) {
-    // Return a default theme during SSR/hydration to prevent errors
     return {
-      theme: 'light' as Theme,
+      theme: 'system',
+      resolvedTheme: 'light',
       toggleTheme: () => {},
-      setTheme: () => {}
+      setTheme: () => {},
     };
   }
   return context;
 }
+
+/**
+ * Inline script that applies the saved theme before first paint,
+ * preventing a light-to-dark flash on load.
+ */
+export const themeInitScript = `(function(){try{var t=localStorage.getItem('${STORAGE_KEY}')||'system';var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);var r=document.documentElement;if(d){r.classList.add('dark')}r.style.colorScheme=d?'dark':'light';}catch(e){}})();`;

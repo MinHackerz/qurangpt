@@ -1,4 +1,4 @@
-const CACHE_NAME = 'quran-gpt-v2';
+const CACHE_NAME = 'quran-gpt-v3';
 const urlsToCache = [
   '/',
   '/manifest.json',

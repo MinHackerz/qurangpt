@@ -23,8 +23,7 @@ export default function QuranPage() {
       transition={{ duration: 0.2 }}
       className="min-h-screen bg-transparent"
     >
-      {/* Sticky Header */}
-      <div className="sticky top-0 z-30 backdrop-blur-md">
+      <div>
         <div className="max-w-4xl mx-auto px-6 h-16 flex items-center">
           <Link
             href="/"
@@ -37,7 +36,7 @@ export default function QuranPage() {
       </div>
 
       <Suspense fallback={<ReadQuranLoading />}>
-        <ReadQuran />
+        <ReadQuran stickyTopClass="top-0" />
       </Suspense>
 
       {/* Bottom spacing for floating buttons */}

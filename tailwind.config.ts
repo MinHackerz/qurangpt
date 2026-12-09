@@ -9,7 +9,8 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'Noto Sans', 'sans-serif'],
+        sans: ['Figtree', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'sans-serif'],
+        serif: ['Literata', 'Georgia', 'Cambria', 'Times New Roman', 'serif'],
       },
       colors: {
         emerald: {
@@ -33,13 +34,13 @@ const config: Config = {
           css: {
             color: theme('colors.gray.900'),
             a: {
-              color: theme('colors.emerald.600'),
+              color: theme('colors.amber.700'),
               '&:hover': {
-                color: theme('colors.emerald.700'),
+                color: theme('colors.amber.800'),
               },
             },
             'h1,h2,h3,h4,h5,h6': {
-              color: theme('colors.emerald.800'),
+              color: theme('colors.gray.900'),
             },
           },
         },
@@ -47,13 +48,13 @@ const config: Config = {
           css: {
             color: theme('colors.gray.300'),
             a: {
-              color: theme('colors.emerald.400'),
+              color: theme('colors.amber.400'),
               '&:hover': {
-                color: theme('colors.emerald.300'),
+                color: theme('colors.amber.300'),
               },
             },
             'h1,h2,h3,h4,h5,h6': {
-              color: theme('colors.emerald.300'),
+              color: theme('colors.gray.100'),
             },
           },
         },

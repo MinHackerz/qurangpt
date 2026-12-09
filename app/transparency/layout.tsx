@@ -3,13 +3,13 @@ import type { Metadata } from 'next';
 export const metadata: Metadata = {
   title: 'Transparency - AI Technology & Data Sources | QuranGPT',
   description:
-    'Learn about QuranGPT\'s AI technology, data sources, privacy practices, and commitment to transparency. Built with Google Gemini AI and authentic Islamic sources.',
+    'Learn about QuranGPT\'s AI technology, data sources, privacy practices, and commitment to transparency. Powered by OpenAI models and established Quran, tafsir and hadith sources.',
   keywords: [
     'quran gpt transparency',
     'ai technology',
     'islamic ai',
     'quran ai',
-    'gemini ai',
+    'openai',
     'islamic data sources',
     'quran authenticity',
     'hadith sources',
@@ -38,7 +38,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Transparency - AI Technology & Data Sources | QuranGPT',
     description:
-      'Learn about QuranGPT\'s AI technology, data sources, privacy practices, and commitment to transparency. Built with Google Gemini AI and authentic Islamic sources.',
+      'Learn about QuranGPT\'s AI technology, data sources, privacy practices, and commitment to transparency. Powered by OpenAI models and established Quran, tafsir and hadith sources.',
     url: 'https://quran-gpt.netlify.app/transparency',
     siteName: 'QuranGPT',
     type: 'website',
@@ -55,7 +55,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Transparency - AI Technology & Data Sources | QuranGPT',
     description:
-      'Learn about QuranGPT\'s AI technology, data sources, privacy practices, and commitment to transparency. Built with Google Gemini AI and authentic Islamic sources.',
+      'Learn about QuranGPT\'s AI technology, data sources, privacy practices, and commitment to transparency. Powered by OpenAI models and established Quran, tafsir and hadith sources.',
     images: ['https://dqy38fnwh4fqs.cloudfront.net/project/PRJH6A8OEAAERGE7JHOGG787JP9LGO.png'],
   },
 };
@@ -85,7 +85,7 @@ export default function TransparencyLayout({
   };
 
   return (
-    <div className="min-h-screen bg-transparent">
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
       {/* Structured Data */}
       <script
         type="application/ld+json"

@@ -633,7 +633,7 @@ Question: ${content}`;
               <div class="p-6 sm:p-8 bg-transparent">
                 <div class="relative text-center">
                   <span class="absolute -top-4 -left-2 text-6xl text-gray-200 dark:text-gray-800 opacity-30 font-serif leading-none select-none">"</span>
-                  <blockquote class="responsive-text-ayah text-gray-800 dark:text-gray-100 font-[var(--font-amiri)] leading-[2] lg:leading-[2.2] px-4 py-2 relative z-10" dir="rtl">
+                  <blockquote class="responsive-text-ayah text-gray-800 dark:text-gray-100 font-[var(--font-amiri)] leading-[2] lg:leading-[2.2] px-4 py-2 relative z-10" dir="auto">
                     ${finalVerseText}
                   </blockquote>
                   <span class="absolute -bottom-8 -right-2 text-6xl text-gray-200 dark:text-gray-800 opacity-30 font-serif leading-none select-none transform rotate-180">"</span>
