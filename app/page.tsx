@@ -4,19 +4,15 @@ import { useCallback, useState, useEffect, Suspense, useRef } from 'react';
 import { motion } from 'framer-motion';
 import Script from 'next/script';
 import { useSearchParams } from 'next/navigation';
-import { detectLanguage } from './utils/languageDetection';
 import { processContentLinks } from './utils/contentUtils';
 import {
   ChatSection,
   MinimalHeader,
   SourcesSection,
-  ThemeToggle,
   VerticalActionBar,
   ReadQuran,
 } from './components';
 import ShareModal from './components/ShareModal';
-import { useTheme } from './contexts/ThemeContext';
-import InstallPrompt from './components/InstallPrompt';
 import ServiceWorkerRegistration from './components/ServiceWorkerRegistration';
 import DynamicThemeColor from './components/DynamicThemeColor';
 import ProgressIndicator from './components/ProgressIndicator';
@@ -40,7 +36,6 @@ declare global {
 function HomeContent() {
   // Use custom hooks for better organization
   const chatManager = useChatManager();
-  const { setTheme } = useTheme();
   const searchParams = useSearchParams();
   const hasProcessedUrlQuestion = useRef(false);
   const { copyAIContentOnly } = useTranslationManager();
@@ -57,7 +52,6 @@ function HomeContent() {
   // Define the component switching handler outside useEffect
   const onShowComponent = useCallback((e: any) => {
     const component = e?.detail?.component as string;
-    console.log('onShowComponent called with:', component); // Debug log
     if (component) {
       // First, hide all other components and views
       setActiveComponent(null);
@@ -69,7 +63,6 @@ function HomeContent() {
       if (component === 'read-quran') {
         setActiveComponent(component);
       }
-      console.log('Active component set to:', component); // Debug log
     }
   }, [chatManager]);
 
@@ -80,6 +73,9 @@ function HomeContent() {
       setIsMobile(mobile);
       if (mobile) {
         setSidebarOffset(0);
+      } else {
+        // Re-sync with the sidebar when moving from mobile to desktop widths
+        window.dispatchEvent(new CustomEvent('qgpt:request-sidebar-width'));
       }
     };
 
@@ -143,52 +139,26 @@ function HomeContent() {
       // Scroll to top
       window.scrollTo({ top: 0, behavior: 'smooth' });
     };
-    const onSetTheme = (e: any) => {
-      const mode = e?.detail?.mode as 'system' | 'light' | 'dark' | undefined;
-      if (!mode) return;
-      try {
-        setTheme(mode);
-      } catch (error) {
-        console.error('Failed to set theme:', error);
-      }
-    };
     const onCloseComponent = () => {
       setActiveComponent(null);
       // Reset chat state when closing components to prevent chat outputs from persisting
       chatManager.resetForm();
     };
 
-    const onModalState = (e: any) => {
-      const isOpen = e?.detail?.isOpen || false;
-      setIsModalOpen(isOpen);
-      if (isOpen && e.detail.selectedDate && e.detail.selectedEvents) {
-        setModalData({
-          selectedDate: e.detail.selectedDate,
-          selectedEvents: e.detail.selectedEvents
-        });
-      } else if (!isOpen) {
-        // Clear modal data when closing
-        setModalData({ selectedDate: null, selectedEvents: [] });
-      }
-    };
 
     window.addEventListener('qgpt:sidebar', onSidebar as EventListener);
     window.addEventListener('qgpt:open-chat', onOpenChat as EventListener);
     window.addEventListener('qgpt:reset-to-default', onResetToDefault as EventListener);
-    window.addEventListener('qgpt:set-theme', onSetTheme as EventListener);
     window.addEventListener('qgpt:show-component', onShowComponent as EventListener);
     window.addEventListener('qgpt:close-component', onCloseComponent as EventListener);
-    window.addEventListener('qgpt:modal-state', onModalState as EventListener);
     return () => {
       window.removeEventListener('qgpt:sidebar', onSidebar as EventListener);
       window.removeEventListener('qgpt:open-chat', onOpenChat as EventListener);
       window.removeEventListener('qgpt:reset-to-default', onResetToDefault as EventListener);
-      window.removeEventListener('qgpt:set-theme', onSetTheme as EventListener);
       window.removeEventListener('qgpt:show-component', onShowComponent as EventListener);
       window.removeEventListener('qgpt:close-component', onCloseComponent as EventListener);
-      window.removeEventListener('qgpt:modal-state', onModalState as EventListener);
     };
-  }, [onShowComponent, chatManager, isMobile, setTheme, sidebarOffset]);
+  }, [onShowComponent, chatManager, isMobile, sidebarOffset]);
 
   // Allow page to remain scrollable while chat input is fixed at the bottom
   useEffect(() => {
@@ -203,63 +173,18 @@ function HomeContent() {
     };
   }, [chatManager.isProcessing, chatManager.isChatActive]);
 
-  // Track previous processing state to detect completion
+  // When an answer finishes generating, bring the reader back to the top of it
   const wasProcessingRef = useRef(false);
-  const autoScrollIntervalRef = useRef<NodeJS.Timeout | null>(null);
-
-  // Auto-scroll functionality: Follow progress during generation, scroll to top when complete
   useEffect(() => {
-    // During processing: Auto-scroll to follow the progress
     if (chatManager.isProcessing) {
       wasProcessingRef.current = true;
-
-      // Clear any existing interval
-      if (autoScrollIntervalRef.current) {
-        clearInterval(autoScrollIntervalRef.current);
-      }
-
-      // Set up auto-scroll interval during processing
-      autoScrollIntervalRef.current = setInterval(() => {
-        // Scroll to the bottom of the current content to follow progress
-        /* Auto-scroll disabled by user request
-        const mainContent = document.querySelector('main');
-        if (mainContent) {
-          const scrollTarget = mainContent.scrollHeight;
-          window.scrollTo({
-            top: scrollTarget,
-            behavior: 'smooth'
-          });
-        }
-        */
-      }, 500); // Check every 500ms
-    } else {
-      // Processing just completed - scroll to top to show output from beginning
-      if (wasProcessingRef.current && chatManager.showSummary) {
-        // Clear the auto-scroll interval
-        if (autoScrollIntervalRef.current) {
-          clearInterval(autoScrollIntervalRef.current);
-          autoScrollIntervalRef.current = null;
-        }
-
-        // Small delay to ensure content is rendered, then scroll to top
-        setTimeout(() => {
-          window.scrollTo({
-            top: 0,
-            behavior: 'smooth'
-          });
-        }, 300);
-
-        wasProcessingRef.current = false;
-      }
+      return;
     }
-
-    // Cleanup on unmount
-    return () => {
-      if (autoScrollIntervalRef.current) {
-        clearInterval(autoScrollIntervalRef.current);
-        autoScrollIntervalRef.current = null;
-      }
-    };
+    if (wasProcessingRef.current && chatManager.showSummary) {
+      wasProcessingRef.current = false;
+      const t = setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 300);
+      return () => clearTimeout(t);
+    }
   }, [chatManager.isProcessing, chatManager.showSummary]);
 
   // Audio functionality is now handled directly in ResponseSection component
@@ -267,10 +192,6 @@ function HomeContent() {
 
   // Text size toggle state - using three-state system for consistency
   const [textSize, setTextSize] = useState<'small' | 'medium' | 'large'>('small');
-  const isTextLarge = textSize === 'large';
-
-  // Theme state
-  const [isDarkMode, setIsDarkMode] = useState(false);
 
   // Share functionality state
   const [isSharing, setIsSharing] = useState(false);
@@ -278,11 +199,6 @@ function HomeContent() {
   const [showShareSuccess, setShowShareSuccess] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [pendingShareModal, setPendingShareModal] = useState(false);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [modalData, setModalData] = useState<{
-    selectedDate: { gDate: Date; hDay: number } | null;
-    selectedEvents: any[];
-  }>({ selectedDate: null, selectedEvents: [] });
 
 
   // Content type selection state
@@ -606,12 +522,6 @@ function HomeContent() {
     processQuestionDirectly(question);
   }, [chatManager, askQuran, selectedContentTypes]);
 
-  // Handle when new AI questions are generated
-  const handleQuestionsGenerated = useCallback((questions: string[]) => {
-    // Handle questions generated - No longer needed since translate section is removed
-
-  }, []); // No dependencies needed since function does nothing
-
   // Handle copying AI content using the standardized copyAIContentOnly function
   const handleCopyAIContent = useCallback(async () => {
     await copyAIContentOnly(
@@ -728,11 +638,6 @@ function HomeContent() {
   }) => {
     setSelectedContentTypes(contentTypes);
   }, []);
-
-  // Handle theme toggle
-  const handleThemeToggle = useCallback(() => {
-    setIsDarkMode(!isDarkMode);
-  }, [isDarkMode]);
 
   // Update existing tafsir content when text size changes
   useEffect(() => {
@@ -985,13 +890,6 @@ function HomeContent() {
 
   // Audio management functions are now handled directly in ResponseSection component
 
-  // Helper function to format time
-  const formatTime = useCallback((seconds: number) => {
-    const minutes = Math.floor(seconds / 60);
-    const remainingSeconds = seconds % 60;
-    return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
-  }, []);
-
   // Islamic Data State
   const [islamicData, setIslamicData] = useState<any>(null);
 
@@ -1034,74 +932,44 @@ function HomeContent() {
     fetchIslamicData();
   }, []);
 
-  // Get greeting message
+  // Seasonal greeting shown above the hero title
   const getGreetingMessage = useCallback(() => {
-    if (!islamicData?.hijri) return '';
+    if (!islamicData?.hijri) return null;
 
     const hijriMonth = parseInt(islamicData.hijri.month.number);
     const hijriDay = parseInt(islamicData.hijri.day);
+    const isEidFitr = hijriMonth === 10 && hijriDay >= 1 && hijriDay <= 3;
+    const isEidAdha = hijriMonth === 12 && hijriDay >= 10 && hijriDay <= 13;
+    if (!isEidFitr && !isEidAdha) return null;
 
-    // Eid ul Fitr (Month 10, Day 1-3)
-    if (hijriMonth === 10 && hijriDay >= 1 && hijriDay <= 3) {
-      return (
-        <div className="flex items-center justify-center gap-3">
-          <span className="text-4xl md:text-4xl">🎉</span>
-          <span className="text-xl md:text-2xl font-semibold text-black dark:text-white">
-            Eid Mubarak
-          </span>
-          <span className="text-4xl md:text-4xl">🎊</span>
-        </div>
-      );
-    }
-
-    // Eid al Adha (Month 12, Day 10-13)
-    else if (hijriMonth === 12 && hijriDay >= 10 && hijriDay <= 13) {
-      return (
-        <div className="flex items-center justify-center gap-3">
-          <span className="text-4xl md:text-4xl">🎉</span>
-          <span className="text-xl md:text-2xl font-semibold text-black dark:text-white">
-            Eid Mubarak
-          </span>
-          <span className="text-4xl md:text-4xl">🎊</span>
-        </div>
-      );
-    }
-
-    return '';
+    return (
+      <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-amber-200 dark:border-amber-500/20 bg-amber-50 dark:bg-amber-500/10 text-sm font-medium text-amber-700 dark:text-amber-300">
+        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+        Eid Mubarak
+      </span>
+    );
   }, [islamicData]);
 
-  // Update document metadata dynamically
-  useEffect(() => {
-    document.title = 'Quran GPT - AI-Powered Islamic Knowledge Base';
+  const openShare = useCallback(() => {
+    if (typeof window !== 'undefined' && (window as any).gtag) {
+      (window as any).gtag('event', 'share_button_click', {
+        event_category: 'engagement',
+        event_label: 'share_button',
+        custom_parameter_1: chatManager.submittedQuestion ? chatManager.submittedQuestion.substring(0, 100) : 'unknown_question',
+        custom_parameter_2: isMobile ? 'mobile_action_bar' : 'desktop_action_bar'
+      });
+    }
+    if (shareUrl) {
+      setShowShareModal(true);
+    } else {
+      setPendingShareModal(true);
+      handleShareContent();
+    }
+  }, [chatManager.submittedQuestion, isMobile, shareUrl, handleShareContent]);
 
-    // Update or create meta tags
-    const updateMetaTag = (attribute: string, value: string, content: string) => {
-      const selector = attribute === 'name' ? `meta[${attribute}="${value}"]` : `meta[property="${value}"]`;
-      let meta = document.querySelector(selector) as HTMLMetaElement;
-      if (!meta) {
-        meta = document.createElement('meta');
-        if (attribute === 'name') {
-          meta.setAttribute('name', value);
-        } else {
-          meta.setAttribute('property', value);
-        }
-        document.head.appendChild(meta);
-      }
-      meta.setAttribute('content', content);
-    };
-
-    updateMetaTag('property', 'og:title', 'Quran GPT');
-    updateMetaTag('property', 'og:type', 'website');
-    updateMetaTag('property', 'og:url', 'https://quran-gpt.netlify.app/');
-    updateMetaTag('property', 'og:image', 'https://dqy38fnwh4fqs.cloudfront.net/project/PRJH6A8OEAAERGE7JHOGG787JP9LGO.png');
-    updateMetaTag('property', 'og:site_name', 'Quran GPT - Get the Guidance from the Holy Quran');
-    updateMetaTag('property', 'og:description', 'Quran GPT is an AI-powered Islamic knowledge base that provides answers to your questions based on the Holy Quran. It utilizes advanced language models to offer insightful and accurate responses, supported by relevant verses and interpretations from the Quran.');
-    updateMetaTag('name', 'description', 'Quran GPT is an AI-powered Islamic knowledge base that provides answers to your questions based on the Holy Quran. Get insightful and accurate responses supported by relevant verses and interpretations from the Quran.');
-    updateMetaTag('name', 'google-site-verification', 'NGBfty7J9MyQwQ5DT-wvArocgpJC72IXOrH4M1IIJAs');
-    updateMetaTag('name', 'msvalidate.01', '5CC4429FDE08444C1CB98ECB946F1E2C');
-    updateMetaTag('name', 'robots', 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
-    updateMetaTag('name', 'googlebot', 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
-  }, []);
+  const textSizeLabel = textSize === 'large' ? 'Large' : textSize === 'medium' ? 'Medium' : 'Small';
+  const bodyTextClass = textSize === 'large' ? 'text-xl' : textSize === 'medium' ? 'text-lg' : 'text-base';
+  const showAnswer = !chatManager.isProcessing && chatManager.showSummary;
 
   return (
     <>
@@ -1130,40 +998,17 @@ function HomeContent() {
         `}
       </Script>
 
-      {/* Audio functionality is now handled directly in ResponseSection component */}
-
-
-
-
-
       <div
-        className={`min-h-screen bg-gray-50 dark:bg-gray-950 relative overflow-hidden transition-all duration-300 ${isModalOpen ? 'blur-sm pointer-events-none' : ''}`}
-        style={{
-          paddingLeft: isMobile ? '0px' : `${sidebarOffset}px`
-        }}
+        className="min-h-screen bg-gray-50 dark:bg-gray-950 relative overflow-x-clip transition-[padding] duration-300"
+        style={{ paddingLeft: isMobile ? 0 : sidebarOffset }}
       >
+        {/* Desktop sidebar */}
+        {!isMobile && <VerticalActionBar />}
 
-        {/* Vertical Action Bar - visible on desktop (both default page and when chat is active), hidden on mobile */}
-        {!isMobile && (
-          <div className="hidden sm:block">
-            <VerticalActionBar />
-          </div>
-        )}
+        {/* Mobile top bar */}
+        <MinimalHeader />
 
-        {/* Minimal Header - Always visible on mobile, hidden on desktop when chat is active */}
-        <MinimalHeader
-          isVisible={isMobile}
-          userQuestion={chatManager.submittedQuestion}
-          textSize={textSize}
-          onTextSizeChange={setTextSize}
-          onShareContent={chatManager.showSummary && (chatManager.displayedContent || chatManager.summary) ? handleShareContent : undefined}
-          shareUrl={shareUrl}
-          isSharing={isSharing}
-          showShareSuccess={showShareSuccess}
-        />
-
-
-        {/* Comprehensive Chat Section - Handles all states: hero, processing, and output */}
+        {/* Hero, input and footer */}
         {!activeComponent && (
           <ChatSection
             getGreetingMessage={getGreetingMessage}
@@ -1180,31 +1025,19 @@ function HomeContent() {
           />
         )}
 
-
-        {/* Component Display - Show when activeComponent is set (for non-native components) */}
-        {activeComponent && (
-          <div className="relative z-10 mt-16 sm:mt-0 pb-8">
-            {activeComponent === 'read-quran' && <ReadQuran key="read-quran" />}
+        {/* Secondary views */}
+        {activeComponent === 'read-quran' && (
+          <div className="relative z-10 pt-14 sm:pt-0 pb-8">
+            <ReadQuran key="read-quran" />
           </div>
         )}
 
-        {/* Main Content or Native Components */}
-        <main className={`relative z-10 sm:mt-0 ${!chatManager.content && !chatManager.isProcessing && !chatManager.showSummary ? 'hidden' : 'pb-56 mt-16'}`}>
-
-
-            <div className="w-full max-w-4xl mx-auto px-6 sm:px-0">
-
-
-
-
-
-
-
-
-
-              {/* Floating Wavy Animation - Show when processing */}
+        {/* Progress and answer */}
+        {!activeComponent && (chatManager.isProcessing || chatManager.showSummary) && (
+          <main className="relative z-10 pt-16 sm:pt-6 pb-56">
+            <div className="w-full max-w-4xl mx-auto px-5 sm:px-8">
               {chatManager.isProcessing && (
-                <div className="flex items-center justify-center min-h-[400px] py-20">
+                <div className="py-6 sm:py-10">
                   <ProgressIndicator
                     currentStep={chatManager.currentStep}
                     selectedContentTypes={selectedContentTypes}
@@ -1214,223 +1047,75 @@ function HomeContent() {
                 </div>
               )}
 
-              {/* Chat Output - Show when there's content to display */}
-              {!chatManager.isProcessing && chatManager.showSummary && (
+              {showAnswer && (
                 <div className="relative">
-                  {/* Mobile Action Bar - Inline Layout for Mobile, Vertical for Desktop */}
+                  {/* Answer actions */}
                   <div
-                    className="fixed z-20 sm:flex sm:flex-col sm:items-center sm:space-y-3"
-                    style={{
-                      right: '16px', // Fixed position from right edge on all devices
-                      top: `calc(50% - 30px)`, // Center position for mobile
-                      bottom: 'auto'
-                    }}
+                    className="fixed z-30 right-3 sm:right-5 top-1/2 -translate-y-1/2 flex flex-col items-center gap-1 p-1 rounded-xl bg-white/90 dark:bg-gray-900/90 backdrop-blur-md border border-gray-200 dark:border-gray-800 shadow-sm"
+                    role="toolbar"
+                    aria-label="Answer actions"
                   >
-                    {/* Mobile: Vertical layout - Share button on top, text size toggle below */}
-                    <div className="flex sm:hidden flex-col items-center space-y-3">
-                      {/* Share Button - On Top */}
-                      <button
-                        onClick={() => {
-                          // Track share button click in Google Analytics
-                          if (typeof window !== 'undefined' && (window as any).gtag) {
-                            (window as any).gtag('event', 'share_button_click', {
-                              event_category: 'engagement',
-                              event_label: 'share_button',
-                              custom_parameter_1: chatManager.submittedQuestion ? chatManager.submittedQuestion.substring(0, 100) : 'unknown_question',
-                              custom_parameter_2: 'mobile_vertical_action_bar'
-                            });
-                          }
-
-                          // If we have a share URL, open modal directly
-                          if (shareUrl) {
-                            setShowShareModal(true);
-                          } else {
-                            // If no share URL, trigger the share creation first
-                            setPendingShareModal(true);
-                            handleShareContent();
-                          }
-                        }}
-                        disabled={isSharing}
-                        className={`p-2 rounded-lg transition-all duration-200 bg-amber-50/90 dark:bg-amber-900/20 backdrop-blur-sm border border-amber-300/70 dark:border-amber-600/40 hover:animate-none ${showShareSuccess
-                          ? 'text-amber-700 dark:text-amber-300'
-                          : isSharing
-                            ? 'text-amber-400 dark:text-amber-600 cursor-not-allowed'
-                            : 'text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 hover:bg-amber-100/90 dark:hover:bg-amber-800/30'
-                          }`}
-                        style={{ animation: 'bounce 4s infinite' }}
-                        title={showShareSuccess ? "Share link copied!" : "Share this content"}
-                      >
-                        {isSharing ? (
-                          <div className="animate-spin rounded-full h-5 w-5 border-2 border-gray-400 border-t-transparent"></div>
-                        ) : (
-                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.367 2.684 3 3 0 00-5.367-2.684z" />
-                          </svg>
-                        )}
-                      </button>
-
-                      {/* Text Size Toggle - Below Share Button */}
-                      <button
-                        onClick={() => {
-                          const sizes: ('small' | 'medium' | 'large')[] = ['small', 'medium', 'large'];
-                          const currentIndex = sizes.indexOf(textSize);
-                          const nextIndex = (currentIndex + 1) % sizes.length;
-                          setTextSize(sizes[nextIndex]);
-                        }}
-                        className="p-2 rounded-lg transition-all duration-200 bg-amber-50/90 dark:bg-amber-900/20 backdrop-blur-sm border border-amber-300/70 dark:border-amber-600/40 text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 hover:bg-amber-100/90 dark:hover:bg-amber-800/30"
-                        title={`Text size: ${textSize} (click to change)`}
-                      >
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                        </svg>
-                      </button>
-
-                    </div>
-
-                    {/* Desktop: Vertical layout (hidden on mobile) */}
-                    <div
-                      className="hidden sm:flex sm:flex-col sm:items-center sm:space-y-3"
-                      style={{
-                        position: 'fixed',
-                        right: '16px',
-                        top: 'calc(50% - 80px)', // Centered position for desktop
-                        zIndex: 20
-                      }}
+                    <button
+                      onClick={openShare}
+                      disabled={isSharing}
+                      className="flex items-center justify-center w-9 h-9 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-gray-800 transition-colors disabled:opacity-60 disabled:cursor-wait focus-ring"
+                      title={showShareSuccess ? 'Share link copied' : 'Share answer'}
+                      aria-label="Share answer"
                     >
-                      {/* Share Button - On Top with Heartbeat Animation */}
-                      <button
-                        onClick={() => {
-                          // Track share button click in Google Analytics
-                          if (typeof window !== 'undefined' && (window as any).gtag) {
-                            (window as any).gtag('event', 'share_button_click', {
-                              event_category: 'engagement',
-                              event_label: 'share_button',
-                              custom_parameter_1: chatManager.submittedQuestion ? chatManager.submittedQuestion.substring(0, 100) : 'unknown_question',
-                              custom_parameter_2: 'desktop_vertical_action_bar'
-                            });
-                          }
-
-                          // If we have a share URL, open modal directly
-                          if (shareUrl) {
-                            setShowShareModal(true);
-                          } else {
-                            // If no share URL, trigger the share creation first
-                            setPendingShareModal(true);
-                            handleShareContent();
-                          }
-                        }}
-                        disabled={isSharing}
-                        className={`p-2 rounded-lg transition-all duration-200 bg-amber-50/90 dark:bg-amber-900/20 backdrop-blur-sm border border-amber-300/70 dark:border-amber-600/40 hover:animate-none ${showShareSuccess
-                          ? 'text-amber-700 dark:text-amber-300'
-                          : isSharing
-                            ? 'text-amber-400 dark:text-amber-600 cursor-not-allowed'
-                            : 'text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 hover:bg-amber-100/90 dark:hover:bg-amber-800/30'
-                          }`}
-                        style={{ animation: 'bounce 4s infinite' }}
-                        title={showShareSuccess ? "Share link copied!" : "Share this content"}
-                      >
-                        {isSharing ? (
-                          <div className="animate-spin rounded-full h-5 w-5 border-2 border-gray-400 border-t-transparent"></div>
-                        ) : (
-                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.367 2.684 3 3 0 00-5.367-2.684z" />
-                          </svg>
-                        )}
-                      </button>
-
-                      {/* Text Size Toggle */}
-                      <button
-                        onClick={() => {
-                          const sizes: ('small' | 'medium' | 'large')[] = ['small', 'medium', 'large'];
-                          const currentIndex = sizes.indexOf(textSize);
-                          const nextIndex = (currentIndex + 1) % sizes.length;
-                          setTextSize(sizes[nextIndex]);
-                        }}
-                        className="p-2 rounded-lg transition-all duration-200 bg-amber-50/90 dark:bg-amber-900/20 backdrop-blur-sm border border-amber-300/70 dark:border-amber-600/40 text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 hover:bg-amber-100/90 dark:hover:bg-amber-800/30"
-                        title={`Text size: ${textSize} (click to change)`}
-                      >
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                        </svg>
-                      </button>
-
-                    </div>
+                      {isSharing ? (
+                        <span className="w-4 h-4 rounded-full border-2 border-gray-300 border-t-amber-500 animate-spin" />
+                      ) : showShareSuccess ? (
+                        <svg className="w-[18px] h-[18px] text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
+                      ) : (
+                        <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M4 12v7a1 1 0 001 1h14a1 1 0 001-1v-7M16 6l-4-4m0 0L8 6m4-4v13" /></svg>
+                      )}
+                    </button>
+                    <button
+                      onClick={handleTextSizeToggle}
+                      className="flex items-center justify-center w-9 h-9 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-gray-800 transition-colors focus-ring"
+                      title={`Text size: ${textSizeLabel}`}
+                      aria-label={`Text size: ${textSizeLabel}. Click to change`}
+                    >
+                      <span className="font-serif leading-none text-[15px]">A<span className="text-[11px]">a</span></span>
+                    </button>
                   </div>
 
-                  {/* Original Content Container - Width Unchanged */}
-                  <div className="space-y-6 py-6">
-                    {/* User Question Display */}
+                  <div className="space-y-8 pt-2 sm:pt-8 pr-12 sm:pr-14">
                     {chatManager.submittedQuestion && (
                       <motion.div
-                        initial={{ opacity: 0, y: 10 }}
+                        initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.4, ease: "easeOut" }}
-                        className="bg-transparent dark:bg-transparent border border-gray-300 dark:border-gray-600 rounded-lg p-4 shadow-sm"
+                        transition={{ duration: 0.3, ease: 'easeOut' }}
+                        className="question-card"
                       >
-                        <div className="flex items-start space-x-3">
-                          <div className="flex-shrink-0 w-6 h-6 bg-amber-100 dark:bg-amber-900/30 rounded-full flex items-center justify-center mt-0.5">
-                            <svg className="w-3 h-3 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg>
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="text-xs text-gray-500 dark:text-gray-400 font-mono uppercase tracking-wide mb-1">
-                              Question
-                            </div>
-                            <div className={`text-gray-800 dark:text-gray-200 leading-relaxed ${textSize === 'large' ? 'text-xl' : textSize === 'medium' ? 'text-lg' : 'text-base'
-                              }`}>
-                              {chatManager.submittedQuestion}
-                            </div>
-                          </div>
+                        <div className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">Your question</div>
+                        <div className={`text-gray-900 dark:text-gray-100 leading-relaxed font-medium ${bodyTextClass}`}>
+                          {chatManager.submittedQuestion}
                         </div>
                       </motion.div>
                     )}
 
-                    {/* AI Response Content - Original Width */}
                     <div
-                      className={`text-gray-700 dark:text-gray-300 space-y-6 leading-relaxed transition-all duration-200 ${textSize === 'large' ? 'text-xl' : textSize === 'medium' ? 'text-lg' : 'text-base'
-                        }`}
-                      style={{
-                        zIndex: 4,
-                        position: 'relative',
-                        pointerEvents: 'auto'
-                      }}
+                      className={`relative text-gray-700 dark:text-gray-300 space-y-6 leading-relaxed ${bodyTextClass}`}
                       dangerouslySetInnerHTML={{ __html: processContentLinks(chatManager.displayedContent || chatManager.summary) }}
                     />
                   </div>
                 </div>
               )}
 
-
-
-
-
-
-              {/* Sources Section - Always visible when there's content */}
-              {chatManager.showSummary && !chatManager.isProcessing && chatManager.displayedContent && (
-                <SourcesSection
-                  content={chatManager.displayedContent}
-                  textSize={textSize}
-                />
+              {showAnswer && chatManager.displayedContent && (
+                <div className="pr-12 sm:pr-14">
+                  <SourcesSection content={chatManager.displayedContent} textSize={textSize} />
+                </div>
               )}
-
-              {/* Suggested Questions - Handled via content filtering in ResponseSection */}
             </div>
           </main>
+        )}
 
-
-
-        {/* PWA Install Prompt */}
-        <InstallPrompt />
-
-        {/* Service Worker Registration */}
         <ServiceWorkerRegistration />
-
-        {/* Dynamic Theme Color */}
         <DynamicThemeColor />
       </div>
 
-      {/* Share Modal */}
       <ShareModal
         isOpen={showShareModal}
         onClose={() => setShowShareModal(false)}
@@ -1439,120 +1124,6 @@ function HomeContent() {
         question={chatManager.submittedQuestion || ''}
         isCreatingShare={isSharing}
       />
-
-      {/* Event Details Modal - Outside of blurred container */}
-      {isModalOpen && modalData.selectedDate && modalData.selectedEvents.length > 0 && (
-        <div className="fixed inset-0 bg-black/30 dark:bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4" onClick={() => {
-          const event = new CustomEvent('qgpt:modal-state', { detail: { isOpen: false, clearSelectedDate: true } });
-          window.dispatchEvent(event);
-        }}>
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 20 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-lg w-full max-h-[85vh] sm:max-h-[75vh] overflow-hidden border border-gray-200/50 dark:border-gray-700/50"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header with Gradient */}
-            <div className="relative bg-gradient-to-r from-amber-500 to-amber-600 dark:from-amber-600 dark:to-amber-700 p-4 sm:p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-lg sm:text-xl font-mono tracking-wide text-white">
-                    {modalData.selectedDate && new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {
-                      timeZone: 'UTC',
-                      day: 'numeric',
-                      month: 'long',
-                      year: 'numeric'
-                    }).format(modalData.selectedDate.gDate)}
-                  </h3>
-                  <p className="text-amber-100 text-sm mt-1 font-mono tracking-wide">Islamic Calendar Event</p>
-                </div>
-                <button
-                  onClick={() => {
-                    const event = new CustomEvent('qgpt:modal-state', { detail: { isOpen: false, clearSelectedDate: true } });
-                    window.dispatchEvent(event);
-                  }}
-                  className="p-2 text-white/80 hover:text-white hover:bg-white/20 rounded-full transition-all duration-200 touch-manipulation"
-                  aria-label="Close"
-                >
-                  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-            {/* Content */}
-            <div className="p-4 sm:p-6 overflow-y-auto max-h-[65vh] sm:max-h-[55vh]">
-              {modalData.selectedEvents.length > 0 ? (
-                <div className="space-y-6">
-                  {modalData.selectedEvents.map((event, index) => (
-                    <div key={index} className="relative">
-                      {/* Event Type Badge */}
-                      <div className="mb-4">
-                        <span className={`inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold uppercase tracking-wide ${event.type === 'major'
-                          ? 'bg-red-500 text-white shadow-lg shadow-red-500/25'
-                          : event.type === 'religious'
-                            ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/25'
-                            : event.type === 'historical'
-                              ? 'bg-purple-500 text-white shadow-lg shadow-purple-500/25'
-                              : 'bg-gray-500 text-white shadow-lg shadow-gray-500/25'
-                          }`}>
-                          {event.type}
-                        </span>
-                      </div>
-
-                      {/* Event Title */}
-                      <h4 className="text-xl sm:text-2xl font-mono tracking-wide text-gray-900 dark:text-gray-100 mb-4 leading-tight">
-                        {event.name}
-                      </h4>
-
-                      {/* Description */}
-                      <div className="mb-6">
-                        <p className="text-gray-700 dark:text-gray-300 leading-relaxed text-sm sm:text-base font-mono tracking-wide">
-                          {event.description}
-                        </p>
-                      </div>
-
-                      {/* Significance Card */}
-                      <div className="bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-700 dark:to-gray-800 rounded-xl p-4 sm:p-5 border border-gray-200 dark:border-gray-600">
-                        <div className="flex items-start space-x-3">
-                          <div className="flex-shrink-0">
-                            <div className="w-8 h-8 bg-amber-100 dark:bg-amber-900/30 rounded-full flex items-center justify-center">
-                              <svg className="w-4 h-4 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                              </svg>
-                            </div>
-                          </div>
-                          <div className="flex-1">
-                            <h5 className="text-sm font-mono tracking-wide font-semibold text-gray-900 dark:text-gray-100 mb-2">Significance</h5>
-                            <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed font-mono tracking-wide">
-                              {event.significance}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-12">
-                  <div className="w-16 h-16 bg-gray-100 dark:bg-gray-700 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <svg className="w-8 h-8 text-gray-400 dark:text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                    </svg>
-                  </div>
-                  <h4 className="text-lg font-mono tracking-wide font-semibold text-gray-900 dark:text-gray-100 mb-2">No Events</h4>
-                  <p className="text-sm text-gray-500 dark:text-gray-400 font-mono tracking-wide">No notable events found for this date.</p>
-                </div>
-              )}
-            </div>
-          </motion.div>
-        </div>
-      )}
-
-      {/* Tafsir functionality is now handled in ResponseSection component */}
     </>
   );
 }
@@ -1561,7 +1132,7 @@ export default function Home() {
   return (
     <Suspense fallback={
       <div className="min-h-screen bg-gray-50 dark:bg-gray-950 flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 dark:border-white"></div>
+        <div className="w-6 h-6 rounded-full border-2 border-gray-300 dark:border-gray-700 border-t-amber-500 animate-spin" />
       </div>
     }>
       <HomeContent />

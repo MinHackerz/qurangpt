@@ -3,26 +3,25 @@
 import { useEffect } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
 
+/** Keeps the browser UI color (theme-color meta) in sync with the applied theme. */
 export default function DynamicThemeColor() {
-  const { theme } = useTheme();
+  const { resolvedTheme } = useTheme();
 
   useEffect(() => {
-    // Update the theme-color meta tag based on current theme
-    const themeColor = theme === 'dark' ? '#030712' : '#f9fafb'; // gray-950 for dark, gray-50 for light
-    
-    // Find existing theme-color meta tag
-    let metaThemeColor = document.querySelector('meta[name="theme-color"]');
-    
-    if (metaThemeColor) {
-      metaThemeColor.setAttribute('content', themeColor);
-    } else {
-      // Create new meta tag if it doesn't exist
-      metaThemeColor = document.createElement('meta');
-      metaThemeColor.setAttribute('name', 'theme-color');
-      metaThemeColor.setAttribute('content', themeColor);
-      document.head.appendChild(metaThemeColor);
+    const color = resolvedTheme === 'dark' ? '#030712' : '#f9fafb';
+    const metas = document.querySelectorAll('meta[name="theme-color"]');
+    if (metas.length === 0) {
+      const meta = document.createElement('meta');
+      meta.name = 'theme-color';
+      meta.content = color;
+      document.head.appendChild(meta);
+      return;
     }
-  }, [theme]);
+    metas.forEach((meta) => {
+      meta.setAttribute('content', color);
+      meta.removeAttribute('media');
+    });
+  }, [resolvedTheme]);
 
   return null;
 }

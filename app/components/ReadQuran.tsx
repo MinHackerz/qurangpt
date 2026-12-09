@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronLeftIcon, ChevronRightIcon, PlayIcon, PauseIcon, BookOpenIcon, LanguageIcon, MusicalNoteIcon, MagnifyingGlassIcon, ChevronDownIcon, ClipboardDocumentIcon, XMarkIcon, DocumentTextIcon, SpeakerWaveIcon, StopIcon } from '@heroicons/react/24/outline';
+import { ChevronLeftIcon, ChevronRightIcon, PlayIcon, PauseIcon, BookOpenIcon, LanguageIcon, MagnifyingGlassIcon, XMarkIcon, SpeakerWaveIcon, StopIcon, AdjustmentsHorizontalIcon } from '@heroicons/react/24/outline';
 import { fetchTafsir, formatTafsirContent, TafsirData } from '../utils/tafsirUtils';
 
 interface Ayah {
@@ -50,8 +50,85 @@ interface AudioState {
   currentTime: number;
 }
 
-export default function ReadQuran() {
+// ---------------------------------------------------------------------------
+// Reading preferences
+// Defaults follow readability research: ~19px body text, 1.7 line-height,
+// 60–70 character measure, ~2.2 line-height for vocalised Arabic so marks
+// above and below the line never collide.
+// ---------------------------------------------------------------------------
+type ReaderTheme = 'default' | 'paper';
+
+interface ReaderSettings {
+  arabicSize: number;      // index into ARABIC_SIZES
+  translationSize: number; // index into TRANSLATION_SIZES
+  showTranslation: boolean;
+  theme: ReaderTheme;
+}
+
+const ARABIC_SIZES = [26, 30, 34, 40, 46];
+const TRANSLATION_SIZES = [16, 17, 19, 21, 23];
+const DEFAULT_SETTINGS: ReaderSettings = { arabicSize: 2, translationSize: 2, showTranslation: true, theme: 'default' };
+const SETTINGS_KEY = 'qgpt-reader-settings';
+const LAST_READ_KEY = 'qgpt-reader-last';
+
+interface LastRead { surah: number; ayah: number; englishName: string; numberOfAyahs: number }
+
+function readJSON<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+const ARABIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+const toArabicDigits = (n: number) => String(n).replace(/\d/g, (d) => ARABIC_DIGITS[Number(d)]);
+
+// The API prefixes ayah 1 of most surahs with the Basmala; we show it once as a header instead.
+// Compared on the bare letters, so the order of diacritic marks in the source text doesn't matter.
+const BASMALA_SKELETON = 'بسم الله الرحمن الرحيم';
+const toSkeleton = (word: string) =>
+  word.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g, '').replace(/ٱ/g, 'ا');
+const stripBasmala = (text: string) => {
+  const words = text.trim().split(/\s+/);
+  if (words.length > 4 && words.slice(0, 4).map(toSkeleton).join(' ') === BASMALA_SKELETON) {
+    return words.slice(4).join(' ');
+  }
+  return text;
+};
+
+interface ReadQuranProps {
+  /** Classes for the reader header's sticky offset; must clear any fixed header above it. */
+  stickyTopClass?: string;
+}
+
+export default function ReadQuran({ stickyTopClass = 'top-14 sm:top-0' }: ReadQuranProps = {}) {
   const searchParams = useSearchParams();
+  const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS);
+  const [showSettings, setShowSettings] = useState(false);
+  const [lastRead, setLastRead] = useState<LastRead | null>(null);
+  const [currentVisibleAyah, setCurrentVisibleAyah] = useState(1);
+  const [loadingTafsirAyah, setLoadingTafsirAyah] = useState<number | null>(null);
+  const fetchIdRef = useRef(0);
+
+  useEffect(() => {
+    setSettings(readJSON(SETTINGS_KEY, DEFAULT_SETTINGS));
+    try {
+      const raw = localStorage.getItem(LAST_READ_KEY);
+      if (raw) setLastRead(JSON.parse(raw));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const updateSettings = useCallback((patch: Partial<ReaderSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }, []);
   const [surahs, setSurahs] = useState<Surah[]>([]);
   const [selectedSurah, setSelectedSurah] = useState<Surah | null>(null);
   const [ayahs, setAyahs] = useState<Ayah[]>([]);
@@ -175,7 +252,9 @@ export default function ReadQuran() {
 
   // Fetch ayahs for selected surah
   const fetchAyahs = useCallback(async (surahNumber: number) => {
+    const fetchId = ++fetchIdRef.current;
     setIsLoading(true);
+    setAyahs([]);
     try {
       // Fetch Arabic, Translation and Transliteration in parallel
       const [arabicResponse, translationResponse, transliterationResponse] = await Promise.all([
@@ -188,10 +267,14 @@ export default function ReadQuran() {
       const translationData = await translationResponse.json();
       const transliterationData = await transliterationResponse.json();
 
+      if (fetchId !== fetchIdRef.current) return; // a newer request superseded this one
+
       if (arabicData.data && translationData.data) {
         const combinedAyahs: Ayah[] = arabicData.data.ayahs.map((arabicAyah: any, index: number) => ({
           number: arabicAyah.numberInSurah,
-          text: arabicAyah.text,
+          text: arabicAyah.numberInSurah === 1 && surahNumber !== 1 && surahNumber !== 9
+            ? stripBasmala(arabicAyah.text)
+            : arabicAyah.text,
           translation: translationData.data.ayahs[index]?.text || '',
           transliteration: transliterationData.data?.ayahs[index]?.text || '',
           juz: arabicAyah.juz,
@@ -207,7 +290,7 @@ export default function ReadQuran() {
     } catch (error) {
       console.error('Error fetching ayahs:', error);
     } finally {
-      setIsLoading(false);
+      if (fetchId === fetchIdRef.current) setIsLoading(false);
     }
   }, [selectedTranslation]);
 
@@ -234,7 +317,6 @@ export default function ReadQuran() {
         if (targetSurah && (!selectedSurah || selectedSurah.number !== surahNum)) {
           setSelectedSurah(targetSurah);
           setShowSurahList(false);
-          fetchAyahs(surahNum);
 
           if (ayahParam) {
             setPendingScrollAyah(parseInt(ayahParam));
@@ -266,6 +348,7 @@ export default function ReadQuran() {
   // Fetch tafsir for current ayah
   const fetchTafsirForAyah = useCallback(async (surahNumber: number, ayahNumber: number) => {
     setIsLoadingTafsir(true);
+    setLoadingTafsirAyah(ayahNumber);
     setTafsirData(null);
     setSelectedTafsirAuthor('');
 
@@ -280,6 +363,7 @@ export default function ReadQuran() {
       console.error('Error fetching tafsir:', error);
     } finally {
       setIsLoadingTafsir(false);
+      setLoadingTafsirAyah(null);
     }
   }, []);
 
@@ -311,7 +395,6 @@ export default function ReadQuran() {
     setVisibleTransliterations(new Set());
     setSelectedSurah(surah);
     setShowSurahList(false);
-    fetchAyahs(surah.number);
   };
 
   const goToNextSurah = () => {
@@ -325,7 +408,6 @@ export default function ReadQuran() {
     setVisibleTransliterations(new Set());
     setSelectedSurah(nextSurah);
     setShowSurahList(false);
-    fetchAyahs(nextSurah.number);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -340,7 +422,6 @@ export default function ReadQuran() {
     setVisibleTransliterations(new Set());
     setSelectedSurah(prevSurah);
     setShowSurahList(false);
-    fetchAyahs(prevSurah.number);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -464,80 +545,169 @@ export default function ReadQuran() {
     }
   }, [continuousAudio, audioState.currentAyah, playAyahAudio, stopCurrentAudio]);
 
-  const filteredSurahs = surahs.filter(surah =>
-    searchQuery === '' ||
-    surah.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    surah.englishName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    surah.englishNameTranslation.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  // Track the ayah at the top of the viewport for progress + "continue reading"
+  useEffect(() => {
+    if (showSurahList || ayahs.length === 0 || !selectedSurah) return;
+    // Entries only report changes, so keep the full set of ayahs inside the reading band.
+    const inBand = new Set<number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((e) => {
+          const n = Number((e.target as HTMLElement).dataset.ayah);
+          if (e.isIntersecting) inBand.add(n);
+          else inBand.delete(n);
+        });
+        if (inBand.size) setCurrentVisibleAyah(Math.min(...Array.from(inBand)));
+      },
+      { rootMargin: '-20% 0px -60% 0px' }
+    );
+    // The reader mounts after the surah list's exit animation, so wait for its ayahs to exist.
+    let attempts = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const attach = () => {
+      const nodes = document.querySelectorAll('[data-ayah]');
+      if (nodes.length === 0 && attempts++ < 30) {
+        timer = setTimeout(attach, 100);
+        return;
+      }
+      nodes.forEach((el) => observer.observe(el));
+    };
+    attach();
+    return () => {
+      if (timer) clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [ayahs, showSurahList, selectedSurah]);
+
+  useEffect(() => {
+    if (!selectedSurah || showSurahList || ayahs.length === 0) return;
+    const entry: LastRead = {
+      surah: selectedSurah.number,
+      ayah: currentVisibleAyah,
+      englishName: selectedSurah.englishName,
+      numberOfAyahs: selectedSurah.numberOfAyahs,
+    };
+    const t = setTimeout(() => {
+      setLastRead(entry);
+      try { localStorage.setItem(LAST_READ_KEY, JSON.stringify(entry)); } catch { /* ignore */ }
+    }, 600);
+    return () => clearTimeout(t);
+  }, [currentVisibleAyah, selectedSurah, showSurahList, ayahs.length]);
+
+  const resumeReading = () => {
+    if (!lastRead) return;
+    const target = surahs.find((x) => x.number === lastRead.surah);
+    if (!target) return;
+    handleSurahSelect(target);
+    if (lastRead.ayah > 1) setPendingScrollAyah(lastRead.ayah);
+  };
+
+  const filteredSurahs = surahs.filter(surah => {
+    const q = searchQuery.trim().toLowerCase();
+    return q === '' ||
+      String(surah.number) === q ||
+      surah.name.toLowerCase().includes(q) ||
+      surah.englishName.toLowerCase().includes(q) ||
+      surah.englishNameTranslation.toLowerCase().includes(q);
+  });
+
+  const arabicPx = ARABIC_SIZES[settings.arabicSize];
+  const translationPx = TRANSLATION_SIZES[settings.translationSize];
+  const isPaper = settings.theme === 'paper';
+  const progress = selectedSurah ? Math.round((currentVisibleAyah / selectedSurah.numberOfAyahs) * 100) : 0;
+  const currentTranslationName = availableTranslations.find(t => t.identifier === selectedTranslation)?.englishName || 'Muhammad Asad';
+
+  // Paper: a warm, low-glare page for long reading sessions (light mode only)
+  const surface = isPaper ? 'bg-[#F8F3E8] dark:bg-gray-950' : 'bg-gray-50 dark:bg-gray-950';
+  const arabicColor = isPaper ? 'text-[#2B2118] dark:text-gray-100' : 'text-gray-900 dark:text-gray-100';
+  const translationColor = isPaper ? 'text-[#4A3F35] dark:text-gray-300' : 'text-gray-700 dark:text-gray-300';
+  const hairline = isPaper ? 'border-[#E8DDC7] dark:border-gray-800' : 'border-gray-200 dark:border-gray-800';
 
   if (isLoading && surahs.length === 0) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-white dark:bg-gray-950">
+      <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-amber-600 dark:border-amber-400 mx-auto mb-4"></div>
-          <p className="text-sm font-medium text-gray-500 dark:text-gray-400">Loading Quran...</p>
+          <div className="w-6 h-6 rounded-full border-2 border-gray-300 dark:border-gray-700 border-t-amber-500 animate-spin mx-auto mb-3" />
+          <p className="text-sm text-gray-500 dark:text-gray-400">Loading the Quran…</p>
         </div>
       </div>
     );
   }
 
+  const iconBtn = 'flex items-center justify-center w-9 h-9 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-black/5 dark:text-gray-400 dark:hover:text-white dark:hover:bg-white/10 transition-colors focus-ring';
+
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.2 }}
-      className="min-h-screen bg-transparent"
-    >
+    <div className={`min-h-screen transition-colors duration-300 ${showSurahList ? '' : surface}`}>
       <AnimatePresence mode="wait">
         {showSurahList ? (
           <motion.div
             key="surah-list"
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="max-w-4xl mx-auto px-6 py-12 sm:px-8"
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2 }}
+            className="max-w-5xl mx-auto px-5 sm:px-8 py-10 sm:py-14"
           >
-            {/* Header */}
-            <header className="mb-12 text-center md:text-left">
-              <h1 className="text-4xl md:text-5xl font-serif text-gray-900 dark:text-gray-50 mb-2 tracking-tight">The Holy Quran</h1>
-              <p className="text-gray-500 dark:text-gray-400 font-light text-lg">Select a Surah to begin reading</p>
+            <header className="mb-8">
+              <h1 className="text-3xl sm:text-4xl font-serif tracking-tight text-gray-900 dark:text-gray-50">The Holy Quran</h1>
+              <p className="mt-2 text-gray-500 dark:text-gray-400">114 surahs · Arabic text with translation, recitation and tafsir</p>
 
-              {/* Search Bar - Minimal */}
-              <div className="relative max-w-md mt-8 md:mx-0 mx-auto">
-                <MagnifyingGlassIcon className="absolute left-0 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  type="text"
-                  placeholder="Search Surah..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-8 pr-4 py-3 text-lg border-b border-gray-200 dark:border-gray-800 bg-transparent text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:border-amber-500 transition-colors"
-                />
+              <div className="mt-6 flex flex-col sm:flex-row gap-3">
+                <div className="relative flex-1 max-w-md">
+                  <MagnifyingGlassIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-gray-400 pointer-events-none" />
+                  <input
+                    type="search"
+                    placeholder="Search by name or number"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    aria-label="Search surahs"
+                    className="w-full h-11 pl-10 pr-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-[15px] text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:border-amber-400/70 dark:focus:border-amber-500/40 focus:shadow-[0_0_0_4px_rgba(245,158,11,0.08)] transition"
+                  />
+                </div>
+
+                {lastRead && !searchQuery && (
+                  <button
+                    onClick={resumeReading}
+                    className="group flex items-center gap-3 h-11 pl-3 pr-4 rounded-xl border border-amber-200 dark:border-amber-500/20 bg-amber-50 dark:bg-amber-500/10 text-left hover:bg-amber-100 dark:hover:bg-amber-500/15 transition-colors focus-ring"
+                  >
+                    <BookOpenIcon className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0" />
+                    <span className="text-sm">
+                      <span className="text-gray-500 dark:text-gray-400">Continue · </span>
+                      <span className="font-medium text-gray-900 dark:text-white">{lastRead.englishName} {lastRead.surah}:{lastRead.ayah}</span>
+                    </span>
+                    <ChevronRightIcon className="w-4 h-4 text-gray-400 group-hover:translate-x-0.5 transition-transform" />
+                  </button>
+                )}
               </div>
             </header>
 
-            {/* Surah List - Minimal Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-4">
-              {filteredSurahs.map((surah) => (
-                <motion.div
-                  key={surah.number}
-                  onClick={() => handleSurahSelect(surah)}
-                  whileHover={{ x: 4 }}
-                  className="group cursor-pointer py-4 border-b border-gray-100 dark:border-gray-900 flex items-baseline justify-between"
-                >
-                  <div className="flex items-baseline gap-4">
-                    <span className="text-sm font-mono text-gray-300 dark:text-gray-700 w-8">{surah.number.toString().padStart(2, '0')}</span>
-                    <div>
-                      <h3 className="text-lg font-medium text-gray-900 dark:text-gray-100 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">{surah.englishName}</h3>
-                      <p className="text-sm text-gray-500 font-light">{surah.englishNameTranslation}</p>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <span className="font-serif text-xl text-gray-400 dark:text-gray-600 group-hover:text-gray-800 dark:group-hover:text-gray-300 transition-colors">{surah.name}</span>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
+            {filteredSurahs.length === 0 ? (
+              <p className="py-16 text-center text-gray-500 dark:text-gray-400">No surah matches “{searchQuery}”.</p>
+            ) : (
+              <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {filteredSurahs.map((surah) => (
+                  <li key={surah.number}>
+                    <button
+                      onClick={() => handleSurahSelect(surah)}
+                      className="group w-full flex items-center gap-4 p-3.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 text-left hover:border-amber-300 dark:hover:border-amber-500/30 hover:shadow-sm transition-all focus-ring"
+                    >
+                      <span className="flex-shrink-0 w-10 h-10 flex items-center justify-center rotate-45 rounded-md bg-gray-100 dark:bg-gray-800 group-hover:bg-amber-50 dark:group-hover:bg-amber-500/10 transition-colors">
+                        <span className="-rotate-45 text-sm font-medium tabular-nums text-gray-600 dark:text-gray-300 group-hover:text-amber-700 dark:group-hover:text-amber-300">{surah.number}</span>
+                      </span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block font-medium text-gray-900 dark:text-gray-100 truncate">{surah.englishName}</span>
+                        <span className="block text-xs text-gray-500 dark:text-gray-400 truncate">
+                          {surah.englishNameTranslation} · {surah.numberOfAyahs} ayahs
+                        </span>
+                      </span>
+                      <span className="flex-shrink-0 text-xl text-gray-700 dark:text-gray-300" style={{ fontFamily: "'Amiri Quran', 'Amiri', serif" }} lang="ar">
+                        {surah.name.replace(/^سُورَةُ\s*/, '')}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </motion.div>
         ) : (
           <motion.div
@@ -545,300 +715,309 @@ export default function ReadQuran() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="pb-10"
+            transition={{ duration: 0.2 }}
+            className="pb-32"
           >
-            {/* Sticky Professional Header */}
-            <div className="sticky top-0 z-30 backdrop-blur-md">
-              <div className="max-w-4xl mx-auto px-6 h-16 flex items-center justify-between">
+            {/* Sticky header with reading progress */}
+            <div className={`sticky ${stickyTopClass} z-30 ${surface} bg-opacity-90 backdrop-blur-md border-b ${hairline}`}>
+              <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
                 <button
                   onClick={() => {
                     stopCurrentAudio();
                     setShowSurahList(true);
                     setSearchQuery('');
+                    setShowSettings(false);
                   }}
-                  className="group flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors"
+                  className={`${iconBtn} -ml-2`}
+                  aria-label="All surahs"
+                  title="All surahs"
                 >
-                  <ChevronLeftIcon className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-                  Back to Index
+                  <ChevronLeftIcon className="w-5 h-5" />
                 </button>
 
-                <h2 className="font-medium text-gray-900 dark:text-white">{selectedSurah?.englishName}</h2>
-
-                <div className="flex items-center gap-4">
-                  {/* Translation Selector - Text Only */}
-                  <div className="relative hidden sm:block" ref={translationDropdownRef}>
-                    <button
-                      onClick={() => setShowTranslationDropdown(!showTranslationDropdown)}
-                      className="text-xs font-semibold uppercase tracking-wider text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
-                    >
-                      {availableTranslations.find(t => t.identifier === selectedTranslation)?.name || 'TRANS'}
-                    </button>
-                    {showTranslationDropdown && (
-                      <div className="absolute right-0 top-full mt-2 w-48 bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 shadow-xl rounded-lg py-1 max-h-64 overflow-auto">
-                        {availableTranslations.slice(0, 10).map(t => (
-                          <button
-                            key={t.identifier}
-                            onClick={() => {
-                              setSelectedTranslation(t.identifier);
-                              setShowTranslationDropdown(false);
-                            }}
-                            className="block w-full text-left px-4 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300"
-                          >
-                            {t.englishName}
-                          </button>
-                        ))}
-                      </div>
+                <div className="min-w-0 text-center">
+                  <div className="flex items-baseline justify-center gap-2 min-w-0">
+                    <span className="text-sm font-medium text-gray-900 dark:text-white truncate">
+                      {selectedSurah?.number}. {selectedSurah?.englishName}
+                    </span>
+                    {selectedSurah && (
+                      <span className="text-base leading-none text-gray-600 dark:text-gray-300" style={{ fontFamily: "'Amiri Quran', 'Amiri', serif" }} lang="ar">
+                        {selectedSurah.name.replace(/^سُورَةُ\s*/, '')}
+                      </span>
                     )}
                   </div>
+                  <div className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">
+                    Ayah {currentVisibleAyah} of {selectedSurah?.numberOfAyahs}
+                  </div>
                 </div>
+
+                <div className="relative">
+                  <button
+                    onClick={() => setShowSettings((v) => !v)}
+                    className={`${iconBtn} -mr-2 ${showSettings ? 'bg-black/5 dark:bg-white/10 text-gray-900 dark:text-white' : ''}`}
+                    aria-label="Reading settings"
+                    aria-expanded={showSettings}
+                    title="Reading settings"
+                  >
+                    <AdjustmentsHorizontalIcon className="w-5 h-5" />
+                  </button>
+
+                  <AnimatePresence>
+                    {showSettings && (
+                      <motion.div
+                        ref={translationDropdownRef}
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{ duration: 0.12 }}
+                        className="absolute right-0 top-full mt-2 w-[300px] max-w-[calc(100vw-2rem)] p-4 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-xl shadow-gray-900/10 dark:shadow-black/40 space-y-5"
+                      >
+                        <SettingStepper
+                          label="Arabic size"
+                          value={settings.arabicSize}
+                          max={ARABIC_SIZES.length - 1}
+                          onChange={(v) => updateSettings({ arabicSize: v })}
+                          preview={<span style={{ fontFamily: "'Amiri Quran', 'Amiri', serif" }} lang="ar">ب</span>}
+                        />
+                        <SettingStepper
+                          label="Translation size"
+                          value={settings.translationSize}
+                          max={TRANSLATION_SIZES.length - 1}
+                          onChange={(v) => updateSettings({ translationSize: v })}
+                          preview={<span>A</span>}
+                        />
+
+                        <div>
+                          <div className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Page</div>
+                          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
+                            {(['default', 'paper'] as ReaderTheme[]).map((t) => (
+                              <button
+                                key={t}
+                                onClick={() => updateSettings({ theme: t })}
+                                aria-pressed={settings.theme === t}
+                                className={`h-8 rounded-lg text-sm transition-colors ${settings.theme === t ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white font-medium shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}
+                              >
+                                {t === 'default' ? 'Standard' : 'Paper'}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <ToggleRow label="Show translation" checked={settings.showTranslation} onChange={(v) => updateSettings({ showTranslation: v })} />
+                          <ToggleRow label="Show transliteration" checked={showAllTransliterations} onChange={() => toggleAllTransliterations()} />
+                        </div>
+
+                        <div>
+                          <label htmlFor="reader-translation" className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Translation</label>
+                          <select
+                            id="reader-translation"
+                            value={selectedTranslation}
+                            onChange={(e) => setSelectedTranslation(e.target.value)}
+                            className="w-full h-9 px-2.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:border-amber-400"
+                          >
+                            {availableTranslations.length === 0 && <option value={selectedTranslation}>{currentTranslationName}</option>}
+                            {availableTranslations.map((t) => (
+                              <option key={t.identifier} value={t.identifier}>{t.englishName}</option>
+                            ))}
+                          </select>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </div>
+              <div className="h-0.5 bg-transparent">
+                <div className="h-full bg-amber-500/80 transition-[width] duration-300" style={{ width: `${progress}%` }} />
               </div>
             </div>
 
-            <div className="max-w-3xl mx-auto px-6 sm:px-8 pt-12">
-              {/* Bismillah */}
-              {selectedSurah?.number !== 1 && selectedSurah?.number !== 9 && (
-                <div className="text-center mb-16 pt-8">
-                  <span className="font-serif text-3xl md:text-4xl text-gray-800 dark:text-gray-200" style={{ fontFamily: 'Amiri, serif' }}>
-                    بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
-                  </span>
+            <div className="max-w-3xl mx-auto px-5 sm:px-6">
+              {/* Surah title */}
+              <header className="pt-10 sm:pt-14 pb-8 text-center">
+                <div className={arabicColor} style={{ fontFamily: "'Amiri Quran', 'Amiri', serif", fontSize: arabicPx * 1.15, lineHeight: 1.6 }} lang="ar" dir="rtl">
+                  {selectedSurah?.name}
                 </div>
-              )}
+                <h2 className="mt-2 text-xl font-serif text-gray-900 dark:text-white">{selectedSurah?.englishName}</h2>
+                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                  {selectedSurah?.englishNameTranslation} · {selectedSurah?.revelationType === 'Meccan' ? 'Makki' : 'Madani'} · {selectedSurah?.numberOfAyahs} ayahs
+                </p>
 
-              {/* Continuous Reading List */}
-              <div className="space-y-12">
+                {selectedSurah?.number !== 1 && selectedSurah?.number !== 9 && (
+                  <div
+                    className={`mt-10 ${arabicColor}`}
+                    style={{ fontFamily: "'Amiri Quran', 'Amiri', serif", fontSize: arabicPx, lineHeight: 2 }}
+                    lang="ar"
+                    dir="rtl"
+                  >
+                    بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
+                  </div>
+                )}
+              </header>
+
+              {/* Ayahs */}
+              <div className={`divide-y ${isPaper ? 'divide-[#E8DDC7]' : 'divide-gray-200/70'} dark:divide-gray-800/70`}>
                 {ayahs.length > 0 ? (
-                  ayahs.map((ayah, index) => (
-                    <article key={ayah.number} id={`ayah-${ayah.number}`} className={`group relative scroll-mt-32 transition-all duration-500 rounded-xl px-3 py-4 -mx-3 ${audioState.currentAyah === ayah.number ? 'bg-amber-50/60 dark:bg-amber-900/10 ring-1 ring-amber-300/40 dark:ring-amber-600/30' : ''}`}>
-                      <div className="flex flex-col gap-6">
+                  ayahs.map((ayah) => {
+                    const isPlayingThis = audioState.isPlaying && audioState.currentAyah === ayah.number;
+                    const isActive = audioState.currentAyah === ayah.number;
+                    const showTranslit = !!ayah.transliteration && visibleTransliterations.has(ayah.number);
+                    return (
+                      <article
+                        key={ayah.number}
+                        id={`ayah-${ayah.number}`}
+                        data-ayah={ayah.number}
+                        className={`group relative scroll-mt-32 py-8 sm:py-10 transition-colors duration-500 ${isActive ? 'bg-amber-500/[0.06] -mx-5 px-5 sm:-mx-6 sm:px-6 rounded-xl' : ''}`}
+                      >
                         {/* Arabic */}
-                        <div className="text-right w-full leading-loose">
-                          <span className="font-serif text-3xl md:text-4xl lg:text-5xl text-gray-900 dark:text-gray-100 leading-[2.5]" style={{ fontFamily: 'Amiri, serif', lineHeight: '2.2' }}>
-                            {ayah.text}
+                        <p
+                          className={arabicColor}
+                          dir="rtl"
+                          lang="ar"
+                          style={{
+                            fontFamily: "'Amiri Quran', 'Amiri', 'Scheherazade New', serif",
+                            fontSize: arabicPx,
+                            lineHeight: 2.2,
+                            textAlign: 'right',
+                            wordSpacing: '0.05em',
+                          }}
+                        >
+                          {ayah.text}
+                          <span className="ayah-end-marker text-amber-700/80 dark:text-amber-400/80" aria-label={`Ayah ${ayah.number}`}>
+                            {'۝' + toArabicDigits(ayah.number)}
                           </span>
-                          <span className="inline-flex items-center justify-center w-8 h-8 md:w-10 md:h-10 border border-gray-300 dark:border-gray-700 rounded-full text-sm md:text-base font-mono text-gray-400 ml-4 align-middle">
-                            {ayah.number}
-                          </span>
-                        </div>
+                        </p>
 
-                        {/* Transliteration (Conditional) */}
-                        {ayah.transliteration && visibleTransliterations.has(ayah.number) && (
-                          <motion.div
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            className="text-left w-full pl-0 md:pl-8 mb-2"
-                          >
-                            <p className="text-base text-amber-600 dark:text-amber-400 font-medium tracking-wide font-sans opacity-80">
-                              {ayah.transliteration}
-                            </p>
-                          </motion.div>
+                        {showTranslit && (
+                          <p className="mt-4 text-[15px] leading-relaxed italic text-gray-500 dark:text-gray-400 max-w-[65ch]">
+                            {ayah.transliteration}
+                          </p>
                         )}
 
-                        {/* Translation */}
-                        <div className="text-left w-full pl-0 md:pl-8 border-l-2 border-transparent group-hover:border-amber-500/30 transition-colors">
-                          <p className="text-lg md:text-xl text-gray-600 dark:text-gray-300 font-light leading-relaxed font-serif">
+                        {settings.showTranslation && (
+                          <p
+                            className={`mt-5 max-w-[65ch] font-serif ${translationColor}`}
+                            style={{ fontSize: translationPx, lineHeight: 1.7 }}
+                          >
+                            <span className="mr-2 text-xs font-sans font-medium tabular-nums text-gray-400 dark:text-gray-500 align-[0.15em]">
+                              {selectedSurah?.number}:{ayah.number}
+                            </span>
                             {ayah.translation}
                           </p>
-                        </div>
+                        )}
 
-                        {/* Mobile/Tablet Actions - Inline buttons visible on smaller screens */}
-                        <div className="flex xl:hidden items-center justify-start gap-2 mt-4">
-                          <button
+                        {/* Actions: always visible on touch, revealed on hover/focus on desktop */}
+                        <div className="mt-4 flex items-center gap-1 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity">
+                          <AyahAction
                             onClick={() => playAyahAudio(ayah.number)}
-                            className={`flex items-center gap-2 px-3 py-2 rounded-full text-sm font-medium transition-all duration-200 ${audioState.isPlaying && audioState.currentAyah === ayah.number ? 'text-amber-600 bg-amber-50 dark:bg-amber-900/30 dark:text-amber-400' : 'text-gray-500 bg-gray-100 dark:bg-gray-800 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'}`}
-                            title="Play Audio"
-                          >
-                            {audioState.isPlaying && audioState.currentAyah === ayah.number ? (
-                              <PauseIcon className="w-4 h-4" />
-                            ) : (
-                              <PlayIcon className="w-4 h-4" />
-                            )}
-                            <span className="hidden sm:inline">{audioState.isPlaying && audioState.currentAyah === ayah.number ? 'Pause' : 'Play'}</span>
-                          </button>
-
-                          <button
-                            onClick={() => toggleTransliteration(ayah.number)}
-                            className={`flex items-center gap-2 px-3 py-2 rounded-full text-sm font-medium transition-all duration-200 ${visibleTransliterations.has(ayah.number) ? 'text-amber-600 bg-amber-50 dark:bg-amber-900/30 dark:text-amber-400' : 'text-gray-500 bg-gray-100 dark:bg-gray-800 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'}`}
-                            title="Show/Hide Transliteration"
-                          >
-                            <LanguageIcon className="w-4 h-4" />
-                            <span className="hidden sm:inline">Transliteration</span>
-                          </button>
-
-                          <button
-                            onClick={() => fetchTafsirForAyah(selectedSurah?.number || 1, ayah.number)}
-                            className="flex items-center gap-2 px-3 py-2 rounded-full text-sm font-medium text-gray-500 bg-gray-100 dark:bg-gray-800 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-all duration-200"
-                            title="Read Tafsir"
-                          >
-                            <BookOpenIcon className="w-4 h-4" />
-                            <span className="hidden sm:inline">Tafsir</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Minimal Actions - Appear on Hover (Desktop XL only) */}
-                      <div className="absolute -left-16 top-2 flex-col items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity hidden xl:flex text-gray-300 dark:text-gray-600">
-                        <button
-                          onClick={() => playAyahAudio(ayah.number)}
-                          className={`p-2 rounded-full transition-all duration-200 hover:bg-gray-100 dark:hover:bg-gray-800 ${audioState.isPlaying && audioState.currentAyah === ayah.number ? 'text-amber-500 bg-amber-50 dark:bg-amber-900/20' : 'text-gray-400 hover:text-amber-600 dark:hover:text-amber-400'}`}
-                          title="Play Audio"
-                        >
-                          {audioState.isPlaying && audioState.currentAyah === ayah.number ? (
-                            <PauseIcon className="w-5 h-5" />
-                          ) : (
-                            <PlayIcon className="w-5 h-5" />
+                            active={isPlayingThis}
+                            label={isPlayingThis ? 'Pause' : 'Listen'}
+                            icon={isPlayingThis ? <PauseIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
+                          />
+                          {ayah.transliteration && (
+                            <AyahAction
+                              onClick={() => toggleTransliteration(ayah.number)}
+                              active={showTranslit}
+                              label="Transliteration"
+                              icon={<LanguageIcon className="w-4 h-4" />}
+                            />
                           )}
-                        </button>
-
-                        <button
-                          onClick={() => toggleTransliteration(ayah.number)}
-                          className={`p-2 rounded-full transition-all duration-200 hover:bg-gray-100 dark:hover:bg-gray-800 ${visibleTransliterations.has(ayah.number) ? 'text-amber-500 bg-amber-50 dark:bg-amber-900/20' : 'text-gray-400 hover:text-amber-600 dark:hover:text-amber-400'}`}
-                          title="Show/Hide Transliteration"
-                        >
-                          <LanguageIcon className="w-5 h-5" />
-                        </button>
-
-                        <button
-                          onClick={() => fetchTafsirForAyah(selectedSurah?.number || 1, ayah.number)}
-                          className="p-2 rounded-full transition-all duration-200 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-amber-600 dark:hover:text-amber-400"
-                          title="Read Tafsir"
-                        >
-                          <BookOpenIcon className="w-5 h-5" />
-                        </button>
-                      </div>
-                    </article>
-                  ))
+                          <AyahAction
+                            onClick={() => fetchTafsirForAyah(selectedSurah?.number || 1, ayah.number)}
+                            active={false}
+                            label="Tafsir"
+                            icon={loadingTafsirAyah === ayah.number
+                              ? <span className="w-3.5 h-3.5 rounded-full border-2 border-gray-300 dark:border-gray-600 border-t-amber-500 animate-spin" />
+                              : <BookOpenIcon className="w-4 h-4" />}
+                          />
+                        </div>
+                      </article>
+                    );
+                  })
                 ) : (
-                  // Skeleton Loading for Reading View
-                  <div className="space-y-12 animate-pulse">
+                  <div className="space-y-12 py-8 animate-pulse" aria-label="Loading ayahs">
                     {[1, 2, 3].map(i => (
-                      <div key={i} className="flex flex-col gap-6">
-                        <div className="h-12 bg-gray-200 dark:bg-gray-800 rounded w-3/4 self-end"></div>
-                        <div className="h-6 bg-gray-200 dark:bg-gray-800 rounded w-1/2"></div>
+                      <div key={i} className="flex flex-col gap-4">
+                        <div className="h-10 bg-gray-200 dark:bg-gray-800 rounded-lg w-4/5 self-end" />
+                        <div className="h-4 bg-gray-200 dark:bg-gray-800 rounded w-full" />
+                        <div className="h-4 bg-gray-200 dark:bg-gray-800 rounded w-2/3" />
                       </div>
                     ))}
                   </div>
                 )}
               </div>
 
-              {/* Bottom Navigation */}
-              <div className="flex justify-between mt-24 pt-12 border-t border-gray-100 dark:border-gray-900">
+              {/* Surah navigation */}
+              <nav className={`grid grid-cols-2 gap-3 mt-12 pt-8 border-t ${hairline}`} aria-label="Surah navigation">
                 <button
                   onClick={goToPreviousSurah}
                   disabled={!selectedSurah || selectedSurah.number <= 1}
-                  className="text-gray-500 hover:text-gray-900 dark:hover:text-white disabled:opacity-30 transition-colors flex items-center gap-2"
+                  className="group flex flex-col items-start gap-0.5 p-4 rounded-xl border border-gray-200 dark:border-gray-800 hover:border-amber-300 dark:hover:border-amber-500/30 disabled:opacity-40 disabled:pointer-events-none transition-colors text-left focus-ring"
                 >
-                  <ChevronLeftIcon className="w-4 h-4" />
-                  Previous Surah
+                  <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400"><ChevronLeftIcon className="w-3.5 h-3.5" /> Previous</span>
+                  <span className="text-sm font-medium text-gray-900 dark:text-white truncate max-w-full">
+                    {selectedSurah && surahs.find(x => x.number === selectedSurah.number - 1)?.englishName || '—'}
+                  </span>
                 </button>
                 <button
                   onClick={goToNextSurah}
                   disabled={!selectedSurah || selectedSurah.number >= 114}
-                  className="text-gray-500 hover:text-gray-900 dark:hover:text-white disabled:opacity-30 transition-colors flex items-center gap-2"
+                  className="group flex flex-col items-end gap-0.5 p-4 rounded-xl border border-gray-200 dark:border-gray-800 hover:border-amber-300 dark:hover:border-amber-500/30 disabled:opacity-40 disabled:pointer-events-none transition-colors text-right focus-ring"
                 >
-                  Next Surah
-                  <ChevronRightIcon className="w-4 h-4" />
+                  <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">Next <ChevronRightIcon className="w-3.5 h-3.5" /></span>
+                  <span className="text-sm font-medium text-gray-900 dark:text-white truncate max-w-full">
+                    {selectedSurah && surahs.find(x => x.number === selectedSurah.number + 1)?.englishName || '—'}
+                  </span>
                 </button>
-              </div>
-
+              </nav>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Floating Action Bar — Outside AnimatePresence so fixed positioning works correctly */}
+      {/* Recitation bar */}
       {!showSurahList && ayahs.length > 0 && (
         <div
-          className="fixed bottom-4 sm:bottom-6 left-0 right-0 z-50 flex justify-center px-4 transition-[padding] duration-300"
-          style={{ pointerEvents: 'none', paddingLeft: sidebarWidth > 0 ? `${sidebarWidth}px` : undefined }}
+          className="fixed bottom-4 sm:bottom-6 left-0 right-0 z-40 flex justify-center px-4 pointer-events-none transition-[padding] duration-300"
+          style={{ paddingLeft: sidebarWidth > 0 ? sidebarWidth : undefined }}
         >
           <motion.div
-            initial={{ opacity: 0, y: 24, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ delay: 0.4, type: 'spring', stiffness: 260, damping: 22 }}
-            className="relative flex items-center gap-1 p-1.5 rounded-2xl bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.12)] dark:shadow-[0_8px_32px_rgba(0,0,0,0.4)] border border-gray-200/50 dark:border-gray-700/50"
-            style={{ pointerEvents: 'auto' }}
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.3, duration: 0.25 }}
+            className="pointer-events-auto flex items-center gap-1 p-1 rounded-2xl bg-white/90 dark:bg-gray-900/90 backdrop-blur-xl border border-gray-200 dark:border-gray-800 shadow-lg shadow-gray-900/10 dark:shadow-black/40"
           >
-            {/* Continuous Audio Button */}
             <button
               onClick={toggleContinuousAudio}
-              className={`relative flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl text-sm font-semibold tracking-tight transition-all duration-300 ${continuousAudio
-                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md shadow-amber-500/30'
-                : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100/80 dark:hover:bg-gray-800/80'
+              className={`flex items-center gap-2 h-10 px-4 rounded-xl text-sm font-medium transition-colors focus-ring ${continuousAudio
+                ? 'bg-amber-500 text-white hover:bg-amber-600'
+                : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800'
                 }`}
             >
-              {continuousAudio ? (
-                <>
-                  <StopIcon className="w-[18px] h-[18px]" />
-                  <span className="hidden sm:inline">Stop</span>
-                  <span className="sm:hidden">Stop</span>
-                  {/* Audio wave bars */}
-                  <span className="flex items-end gap-[3px] ml-0.5 h-4">
-                    <span className="w-[3px] rounded-full bg-white/90" style={{ animation: 'audioBar1 0.8s ease-in-out infinite', height: '60%' }} />
-                    <span className="w-[3px] rounded-full bg-white/90" style={{ animation: 'audioBar2 0.8s ease-in-out infinite 0.2s', height: '100%' }} />
-                    <span className="w-[3px] rounded-full bg-white/90" style={{ animation: 'audioBar3 0.8s ease-in-out infinite 0.4s', height: '40%' }} />
-                  </span>
-                </>
-              ) : (
-                <>
-                  <SpeakerWaveIcon className="w-[18px] h-[18px]" />
-                  <span className="hidden sm:inline">Play Surah</span>
-                  <span className="sm:hidden">Play</span>
-                </>
+              {continuousAudio ? <StopIcon className="w-[18px] h-[18px]" /> : <SpeakerWaveIcon className="w-[18px] h-[18px]" />}
+              {continuousAudio ? 'Stop recitation' : 'Play surah'}
+              {continuousAudio && audioState.currentAyah && (
+                <span className="tabular-nums text-white/80 text-xs">{audioState.currentAyah}/{selectedSurah?.numberOfAyahs}</span>
               )}
             </button>
-
-            {/* Divider */}
-            <div className="w-px h-6 bg-gray-200/70 dark:bg-gray-700/70 mx-0.5" />
-
-            {/* Transliteration Button */}
+            <div className="w-px h-5 bg-gray-200 dark:bg-gray-700" />
             <button
               onClick={toggleAllTransliterations}
-              className={`relative flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl text-sm font-semibold tracking-tight transition-all duration-300 ${showAllTransliterations
-                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md shadow-amber-500/30'
-                : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100/80 dark:hover:bg-gray-800/80'
+              aria-pressed={showAllTransliterations}
+              className={`flex items-center gap-2 h-10 px-3.5 rounded-xl text-sm font-medium transition-colors focus-ring ${showAllTransliterations
+                ? 'bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white'
+                : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'
                 }`}
+              title="Transliteration"
             >
               <LanguageIcon className="w-[18px] h-[18px]" />
-              <span className="hidden sm:inline">{showAllTransliterations ? 'Hide Transliteration' : 'Transliteration'}</span>
-              <span className="sm:hidden">{showAllTransliterations ? 'Hide' : 'Abc'}</span>
+              <span className="hidden sm:inline">Transliteration</span>
             </button>
-
-            {/* Progress badge */}
-            <AnimatePresence>
-              {continuousAudio && audioState.currentAyah && (
-                <motion.div
-                  initial={{ opacity: 0, y: 8, scale: 0.9 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 8, scale: 0.9 }}
-                  transition={{ type: 'spring', stiffness: 300, damping: 25 }}
-                  className="absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap px-3 py-1 bg-gray-900/90 dark:bg-white/90 text-white dark:text-gray-900 text-[11px] font-semibold rounded-full backdrop-blur-sm shadow-lg tracking-wide"
-                >
-                  {audioState.currentAyah} / {selectedSurah?.numberOfAyahs}
-                </motion.div>
-              )}
-            </AnimatePresence>
           </motion.div>
         </div>
       )}
 
-      {/* Audio bar keyframes */}
-      <style jsx global>{`
-        @keyframes audioBar1 {
-          0%, 100% { height: 40%; }
-          50% { height: 100%; }
-        }
-        @keyframes audioBar2 {
-          0%, 100% { height: 100%; }
-          50% { height: 30%; }
-        }
-        @keyframes audioBar3 {
-          0%, 100% { height: 60%; }
-          50% { height: 90%; }
-        }
-      `}</style>
-
-      {/* Minimalistic Professional Tafsir Bottom Sheet */}
+      {/* Tafsir sheet */}
       <AnimatePresence>
         {showTafsirPopup && tafsirData && (
           <motion.div
@@ -846,95 +1025,137 @@ export default function ReadQuran() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-black/20 dark:bg-black/40 z-50 flex items-end justify-center"
+            className="fixed inset-0 bg-black/30 dark:bg-black/50 z-[70] flex items-end justify-center"
             onClick={() => setShowTafsirPopup(false)}
           >
             <motion.div
-              initial={{ y: "100%" }}
+              initial={{ y: '100%' }}
               animate={{ y: 0 }}
-              exit={{ y: "100%" }}
-              transition={{ type: "spring", damping: 25, stiffness: 300 }}
-              className="w-full max-w-3xl bg-white dark:bg-gray-950 max-h-[70vh] flex flex-col overflow-hidden rounded-t-2xl shadow-2xl border-t border-x border-gray-200 dark:border-gray-800"
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Tafsir"
+              className="w-full max-w-3xl bg-white dark:bg-gray-950 max-h-[80vh] flex flex-col overflow-hidden rounded-t-2xl shadow-2xl border-t border-x border-gray-200 dark:border-gray-800"
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Minimal Header */}
-              <div className="relative px-5 pt-4 pb-3 sm:px-8 sm:pt-5 sm:pb-4 border-b border-gray-100 dark:border-gray-800/50 flex-shrink-0">
-                {/* Drag indicator */}
+              <div className="relative px-5 pt-5 pb-3 sm:px-8 border-b border-gray-100 dark:border-gray-800 flex-shrink-0">
                 <div className="absolute top-2 left-1/2 -translate-x-1/2 w-10 h-1 bg-gray-300 dark:bg-gray-700 rounded-full" />
-
-                {/* Close button - top right */}
                 <button
                   onClick={() => setShowTafsirPopup(false)}
-                  className="absolute top-4 right-4 sm:top-5 sm:right-6 w-8 h-8 flex items-center justify-center rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all"
+                  className="absolute top-4 right-4 sm:right-6 w-9 h-9 flex items-center justify-center rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-gray-800 transition-colors focus-ring"
+                  aria-label="Close tafsir"
                 >
                   <XMarkIcon className="w-5 h-5" />
                 </button>
-
-                {/* Title section */}
-                <div className="pr-10">
-                  <p className="text-xs font-medium tracking-wide text-amber-600 dark:text-amber-400 uppercase mb-1">
-                    Tafsir
-                  </p>
-                  <h3 className="text-lg sm:text-xl font-medium text-gray-900 dark:text-white">
-                    {selectedSurah?.englishName} <span className="text-gray-400 dark:text-gray-500 font-normal">·</span> Ayah {tafsirData.ayah}
+                <div className="pr-12">
+                  <p className="text-xs font-medium text-amber-700 dark:text-amber-400 mb-1">Tafsir</p>
+                  <h3 className="text-lg font-medium text-gray-900 dark:text-white">
+                    {selectedSurah?.englishName} {selectedSurah?.number}:{tafsirData.ayah}
                   </h3>
                 </div>
-
-                {/* Author selector - if multiple tafsirs available */}
                 {tafsirData.tafsirs.length > 1 && (
-                  <div className="mt-4">
-                    <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-hide">
-                      {tafsirData.tafsirs.map((tafsir) => (
-                        <button
-                          key={tafsir.author}
-                          onClick={() => setSelectedTafsirAuthor(tafsir.author)}
-                          className={`flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${selectedTafsirAuthor === tafsir.author
-                            ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
-                            : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'
-                            }`}
-                        >
-                          {tafsir.author}
-                        </button>
-                      ))}
-                    </div>
+                  <div className="mt-4 flex gap-1.5 overflow-x-auto pb-1 scrollbar-hide" role="tablist">
+                    {tafsirData.tafsirs.map((tafsir) => (
+                      <button
+                        key={tafsir.author}
+                        role="tab"
+                        aria-selected={selectedTafsirAuthor === tafsir.author}
+                        onClick={() => setSelectedTafsirAuthor(tafsir.author)}
+                        className={`flex-shrink-0 h-8 px-3 rounded-lg text-sm transition-colors ${selectedTafsirAuthor === tafsir.author
+                          ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900 font-medium'
+                          : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'
+                          }`}
+                      >
+                        {tafsir.author}
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>
 
-              {/* Scrollable Content */}
-              <div className="flex-1 overflow-y-auto overscroll-contain">
-                <div className="px-6 py-6 sm:px-10 sm:py-8">
-                  <motion.div
-                    key={selectedTafsirAuthor}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.2 }}
-                    className="max-w-prose mx-auto"
-                  >
-                    <div
-                      className="text-base sm:text-lg text-gray-700 dark:text-gray-300 leading-[1.8] sm:leading-[1.9] font-serif text-justify hyphens-auto"
-                      style={{ wordSpacing: '0.05em' }}
-                      dangerouslySetInnerHTML={{
-                        __html: formatTafsirContent(
-                          tafsirData.tafsirs.find(t => t.author === selectedTafsirAuthor)?.content ||
-                          tafsirData.tafsirs[0]?.content || ''
-                        )
-                      }}
-                    />
-                  </motion.div>
-                </div>
-              </div>
-
-              {/* Minimal Footer */}
-              <div className="px-5 py-3 sm:px-8 sm:py-4 border-t border-gray-100 dark:border-gray-800/50 bg-gray-50/50 dark:bg-gray-900/50">
-                <p className="text-xs text-gray-400 dark:text-gray-500">
-                  Scholar: <span className="text-gray-600 dark:text-gray-400">{selectedTafsirAuthor}</span>
-                </p>
+              <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-6 sm:px-10 sm:py-8">
+                <motion.div
+                  key={selectedTafsirAuthor}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.2 }}
+                  className="max-w-[65ch] mx-auto text-[17px] sm:text-lg leading-[1.7] text-gray-700 dark:text-gray-300 font-serif text-left"
+                  dangerouslySetInnerHTML={{
+                    __html: formatTafsirContent(
+                      tafsirData.tafsirs.find(t => t.author === selectedTafsirAuthor)?.content ||
+                      tafsirData.tafsirs[0]?.content || ''
+                    )
+                  }}
+                />
               </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
-    </motion.div>
+    </div>
+  );
+}
+
+function AyahAction({ onClick, active, label, icon }: { onClick: () => void; active: boolean; label: string; icon: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors focus-ring ${active
+        ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+        : 'text-gray-500 hover:text-gray-900 hover:bg-black/5 dark:text-gray-400 dark:hover:text-white dark:hover:bg-white/10'
+        }`}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
+
+function SettingStepper({ label, value, max, onChange, preview }: { label: string; value: number; max: number; onChange: (v: number) => void; preview: React.ReactNode }) {
+  return (
+    <div>
+      <div className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">{label}</div>
+      <div className="flex items-center gap-3">
+        <button
+          onClick={() => onChange(Math.max(0, value - 1))}
+          disabled={value === 0}
+          aria-label={`Decrease ${label.toLowerCase()}`}
+          className="w-9 h-9 flex items-center justify-center rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 text-sm"
+        >
+          <span className="text-xs">{preview}</span>
+        </button>
+        <div className="flex-1 flex items-center gap-1" aria-hidden="true">
+          {Array.from({ length: max + 1 }).map((_, i) => (
+            <span key={i} className={`h-1 flex-1 rounded-full ${i <= value ? 'bg-amber-500' : 'bg-gray-200 dark:bg-gray-700'}`} />
+          ))}
+        </div>
+        <button
+          onClick={() => onChange(Math.min(max, value + 1))}
+          disabled={value === max}
+          aria-label={`Increase ${label.toLowerCase()}`}
+          className="w-9 h-9 flex items-center justify-center rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40"
+        >
+          <span className="text-lg">{preview}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ToggleRow({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="w-full flex items-center justify-between py-1.5 text-sm text-gray-700 dark:text-gray-200"
+    >
+      {label}
+      <span className={`w-8 h-[18px] rounded-full p-0.5 transition-colors ${checked ? 'bg-amber-500' : 'bg-gray-200 dark:bg-gray-700'}`}>
+        <span className={`block w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform ${checked ? 'translate-x-[14px]' : ''}`} />
+      </span>
+    </button>
   );
 }

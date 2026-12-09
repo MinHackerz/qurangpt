@@ -197,7 +197,7 @@ export default function QuranLayout({
 
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto w-full px-6 sm:px-8 py-6 sm:py-8">
+      <main className="w-full">
         {children}
       </main>
     </div>

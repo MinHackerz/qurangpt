@@ -1,9 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400;1,700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;500;600;700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@400;700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Markazi+Text:wght@400;500;600;700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;1,7..72,400&family=Amiri+Quran&family=Amiri:ital,wght@0,400;0,700;1,400;1,700&family=Scheherazade+New:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Cairo:wght@400;500;600;700&family=Aref+Ruqaa:wght@400;700&family=Markazi+Text:wght@400;500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -23,6 +18,13 @@
 }
 
 :root {
+  --font-inter: 'Figtree', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Figtree', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: 'Literata', Georgia, 'Times New Roman', serif;
+  --font-amiri: 'Amiri', 'Scheherazade New', serif;
+  --font-scheherazade: 'Scheherazade New', 'Amiri', serif;
+  --font-noto-naskh: 'Noto Naskh Arabic', 'Amiri', serif;
+  --font-cairo: 'Cairo', 'Scheherazade New', sans-serif;
   --primary-color: #059669;
   --secondary-color: #064e3b;
   --accent-color: #10b981;
@@ -36,18 +38,16 @@
 }
 
 html {
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
-  font-variant-numeric: oldstyle-nums;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   margin: 0;
   padding: 0;
-  overflow-x: hidden;
+  overflow-x: clip;
 
   /* PWA optimizations */
   -webkit-touch-callout: none;
@@ -80,13 +80,22 @@ body {
     text-rendering: optimizeLegibility;
   }
 
-  /* Better letter spacing for Inter */
   body {
-    letter-spacing: -0.011em;
+    letter-spacing: 0;
   }
 }
 
 @layer components {
+  /* Consistent keyboard focus ring */
+  .focus-ring {
+    @apply focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-50 dark:focus-visible:ring-offset-gray-950;
+  }
+
+  /* Card used for the user's question (progress + answer views) */
+  .question-card {
+    @apply w-full rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/60 px-5 py-4 shadow-sm;
+  }
+
 
   /* Consistent background colors */
   .bg-surface {
@@ -615,31 +624,14 @@ body {
   /* gray-950 */
 }
 
-/* Dark mode text improvements */
-.dark .text-gray-700 {
-  @apply text-gray-200;
-}
-
-.dark .text-gray-600 {
-  @apply text-gray-300;
-}
-
-.dark .text-gray-500 {
-  @apply text-gray-400;
-}
-
-/* Dark mode border improvements */
-.dark .border-gray-200 {
-  @apply border-gray-700;
-}
-
-.dark .border-gray-300 {
-  @apply border-gray-600;
-}
-
-.dark .border-gray-400 {
-  @apply border-gray-500;
-}
+/* Dark mode fallbacks for generated HTML that lacks dark: variants.
+   :where() keeps specificity low so explicit dark: utilities always win. */
+.dark :where(.text-gray-700) { color: rgb(229 231 235); }
+.dark :where(.text-gray-600) { color: rgb(209 213 219); }
+.dark :where(.text-gray-500) { color: rgb(156 163 175); }
+.dark :where(.border-gray-200) { border-color: rgb(55 65 81); }
+.dark :where(.border-gray-300) { border-color: rgb(75 85 99); }
+.dark :where(.border-gray-400) { border-color: rgb(107 114 128); }
 
 /* Dark mode shadow improvements - removed redundant rules that cause circular dependencies */
 
@@ -745,7 +737,7 @@ body {
 
 /* Duration display styling - Inside Play Recitation box */
 .duration-display {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans);
   font-size: 0.75rem;
   line-height: 1;
   letter-spacing: 0.025em;
@@ -825,12 +817,6 @@ body {
     -webkit-overflow-scrolling: touch;
   }
 
-  /* Improve mobile text input experience */
-  .chat-input-textarea:focus {
-    /* Ensure focus state is visible on mobile */
-    outline: 2px solid #3b82f6;
-    outline-offset: 2px;
-  }
 }
 
 /* Interactive border animations */
@@ -1516,17 +1502,6 @@ body {
   font-weight: 600;
 }
 
-/* PWA install prompt styles */
-.pwa-install-prompt {
-  position: fixed;
-  bottom: 1rem;
-  left: 1rem;
-  right: 1rem;
-  max-width: 24rem;
-  margin: 0 auto;
-  z-index: 50;
-}
-
 /* PWA safe area adjustments */
 .pwa-safe-area-top {
   padding-top: env(safe-area-inset-top, 0px);
@@ -1665,4 +1640,11 @@ body {
     border-color: rgba(245, 158, 11, 0.8);
     /* Back to Amber */
   }
+}
+
+/* Quran reader: traditional end-of-ayah ornament with the number inside */
+.ayah-end-marker {
+  font-family: 'Amiri Quran', 'Amiri', serif;
+  margin-inline-start: 0.3em;
+  white-space: nowrap;
 }

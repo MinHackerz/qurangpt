@@ -3,377 +3,137 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { useState, useEffect } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
-import { SunIcon, MoonIcon } from '@heroicons/react/24/outline';
-import { Code, Shield, Monitor } from 'lucide-react';
-import ShareModal from './ShareModal';
-import TextSizeToggle from './TextSizeToggle';
-import Link from 'next/link';
+import { BrandMark } from './VerticalActionBar';
 
-interface MinimalHeaderProps {
-  isVisible: boolean;
-  // New props for the moved buttons
-  userQuestion?: string;
-  textSize?: 'small' | 'medium' | 'large';
-  onTextSizeChange?: (size: 'small' | 'medium' | 'large') => void;
-  // Share functionality props
-  onShareContent?: () => void;
-  shareUrl?: string;
-  isSharing?: boolean;
-  showShareSuccess?: boolean;
-}
+/** Mobile-only top bar with a full-screen navigation menu. */
+export default function MinimalHeader() {
+  const [showMenu, setShowMenu] = useState(false);
+  const [activeButton, setActiveButton] = useState<string>('ask-quran');
+  const { theme, setTheme } = useTheme();
 
-export default function MinimalHeader({
-  isVisible,
-  userQuestion,
-  textSize = 'medium',
-  onTextSizeChange,
-  onShareContent,
-  shareUrl,
-  isSharing,
-  showShareSuccess
-}: MinimalHeaderProps) {
-  const [showShareModal, setShowShareModal] = useState(false);
-  const [pendingShareModal, setPendingShareModal] = useState(false);
-  const [showMobileMenu, setShowMobileMenu] = useState(false);
-  const [activeButton, setActiveButton] = useState<string | null>('ask-quran');
-  const [isMobile, setIsMobile] = useState(false);
-  const { theme, toggleTheme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-
-
-
-  // Prevent hydration mismatch for theme toggle and detect mobile
-  useEffect(() => {
-    setMounted(true);
-    const checkMobile = () => {
-      const mobile = typeof window !== 'undefined' && window.innerWidth < 640;
-      setIsMobile(mobile);
-    };
-    checkMobile();
-    window.addEventListener('resize', checkMobile);
-    return () => window.removeEventListener('resize', checkMobile);
-  }, []);
-
-  // Apply theme from sidebar triple-toggle
-  useEffect(() => {
-    const onApplyTheme = (e: any) => {
-      const mode = e?.detail?.mode as 'system' | 'light' | 'dark' | undefined;
-      if (!mode) return;
-      if (mode === 'system') {
-        // Set to system by cycling until state is 'system'
-        setTheme?.('system' as any);
-      } else {
-        setTheme?.(mode as any);
-      }
-    };
-    window.addEventListener('qgpt:apply-theme', onApplyTheme as EventListener);
-    return () => window.removeEventListener('qgpt:apply-theme', onApplyTheme as EventListener);
-  }, [setTheme]);
-
-  // Open share modal when share URL is generated
-  useEffect(() => {
-    if (pendingShareModal && shareUrl && !isSharing) {
-      setShowShareModal(true);
-      setPendingShareModal(false);
-    }
-  }, [shareUrl, isSharing, pendingShareModal]);
-
-  // Listen to component switch events to update active button state
+  // Track the active view so the menu highlights it
   useEffect(() => {
     const onShowComponent = (e: any) => {
       const component = e?.detail?.component as string;
       if (component) {
         setActiveButton(component);
-        setShowMobileMenu(false); // Close mobile menu when component is selected
+        setShowMenu(false);
       }
     };
-
-    const onOpenChat = () => {
-      setActiveButton('chat');
-      setShowMobileMenu(false); // Close mobile menu when chat is opened
-    };
-
     const onResetToDefault = () => {
       setActiveButton('ask-quran');
-      setShowMobileMenu(false); // Close mobile menu when reset to default
+      setShowMenu(false);
     };
 
     window.addEventListener('qgpt:show-component', onShowComponent as EventListener);
-    window.addEventListener('qgpt:open-chat', onOpenChat as EventListener);
     window.addEventListener('qgpt:reset-to-default', onResetToDefault as EventListener);
-
     return () => {
       window.removeEventListener('qgpt:show-component', onShowComponent as EventListener);
-      window.removeEventListener('qgpt:open-chat', onOpenChat as EventListener);
       window.removeEventListener('qgpt:reset-to-default', onResetToDefault as EventListener);
     };
   }, []);
 
-  // Always show on mobile, only show when visible on desktop
-  if (!isVisible && !isMobile) return null;
+  // Lock page scroll while the menu is open; close on Escape
+  useEffect(() => {
+    if (!showMenu) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setShowMenu(false);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [showMenu]);
 
-  const handleBackToHome = () => {
-    window.location.reload();
-  };
+  const navItems = [
+    { id: 'ask-quran', label: 'Ask Quran', action: () => window.dispatchEvent(new CustomEvent('qgpt:reset-to-default')) },
+    { id: 'read-quran', label: 'Read Quran', action: () => window.dispatchEvent(new CustomEvent('qgpt:show-component', { detail: { component: 'read-quran' } })) },
+  ];
 
-  const toggleMobileMenu = () => {
-    setShowMobileMenu(!showMobileMenu);
-  };
-
-  const handleMobileMenuAction = (action: () => void) => {
-    action();
-    setShowMobileMenu(false); // Close menu after action
-  };
-
-  // Handle share button click - open modal instead of direct copy
-  const handleShareClick = () => {
-    // Track share button click in Google Analytics
-    if (typeof window !== 'undefined' && (window as any).gtag) {
-      (window as any).gtag('event', 'share_button_click', {
-        event_category: 'engagement',
-        event_label: 'share_button',
-        custom_parameter_1: userQuestion ? userQuestion.substring(0, 100) : 'unknown_question',
-        custom_parameter_2: 'minimal_header'
-      });
-    }
-
-    // If we have a share URL, open modal directly
-    if (shareUrl) {
-      setShowShareModal(true);
-    } else {
-      // If no share URL, trigger the share creation first
-      if (onShareContent) {
-        setPendingShareModal(true);
-        onShareContent();
-      }
-    }
-  };
+  const themeOptions: Array<{ id: 'light' | 'dark' | 'system'; label: string }> = [
+    { id: 'light', label: 'Light' },
+    { id: 'dark', label: 'Dark' },
+    { id: 'system', label: 'System' },
+  ];
 
   return (
-    <motion.header
-      initial={{ opacity: 0, y: -20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -20 }}
-      transition={{ duration: 0.4, ease: "easeOut" }}
-      className="fixed top-0 left-0 right-0 z-40 sm:p-6"
-    >
-      {/* Mobile: Minimalist horizontal header layout */}
-      <div className="flex sm:hidden items-center justify-between w-full px-5 py-4 bg-white/80 dark:bg-gray-950/80 backdrop-blur-xl border-b border-amber-100/50 dark:border-amber-900/20 transition-all duration-300">
-        {/* Left side: QuranGPT Title */}
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 bg-gradient-to-br from-amber-500 to-amber-600 rounded-lg flex items-center justify-center shadow-lg shadow-amber-500/20">
-            <span className="text-white font-serif font-bold text-lg">Q</span>
-          </div>
-          <h1 className="text-xl font-medium tracking-tight text-gray-900 dark:text-white font-[var(--font-inter)]">
-            QuranGPT
-          </h1>
-        </div>
+    <header className={`sm:hidden fixed top-0 left-0 right-0 ${showMenu ? 'z-[70]' : 'z-40'}`}>
+      <div className="flex items-center justify-between h-14 px-4 bg-gray-50/85 dark:bg-gray-950/85 backdrop-blur-xl border-b border-gray-200/70 dark:border-gray-800/70">
+        <button
+          onClick={() => window.dispatchEvent(new CustomEvent('qgpt:reset-to-default'))}
+          className="flex items-center gap-2.5 rounded-lg focus-ring"
+          aria-label="QuranGPT home"
+        >
+          <BrandMark size={28} />
+          <span className="text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white">QuranGPT</span>
+        </button>
 
-        {/* Right side: Mobile Menu Toggle Button */}
-        <div className="flex items-center gap-2">
-
-          {/* Mobile Menu Toggle Button */}
-          <motion.button
-            onClick={toggleMobileMenu}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            className={`flex items-center justify-center w-10 h-10 rounded-full transition-all duration-300 ${showMobileMenu
-              ? 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white rotate-90'
-              : 'bg-transparent text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-900/50'
-              }`}
-            title="Menu"
-          >
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              {showMobileMenu ? (
-                <path d="M6 18L18 6M6 6l12 12" />
-              ) : (
-                <path d="M3 12h18M3 6h18M3 18h18" />
-              )}
-            </svg>
-          </motion.button>
-        </div>
+        <button
+          onClick={() => setShowMenu((v) => !v)}
+          className="flex items-center justify-center w-10 h-10 -mr-2 rounded-lg text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800/70 transition-colors focus-ring"
+          aria-label={showMenu ? 'Close menu' : 'Open menu'}
+          aria-expanded={showMenu}
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            {showMenu ? <path d="M6 18L18 6M6 6l12 12" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+          </svg>
+        </button>
       </div>
 
-      {/* Mobile Menu Overlay */}
       <AnimatePresence>
-        {showMobileMenu && (
+        {showMenu && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="fixed inset-0 z-30 sm:hidden bg-white/95 dark:bg-black/95 backdrop-blur-3xl pt-24 px-8 pb-10 overflow-y-auto flex flex-col"
+            transition={{ duration: 0.15 }}
+            className="fixed inset-x-0 top-14 bottom-0 z-30 bg-gray-50 dark:bg-gray-950 px-6 pt-8 pb-10 overflow-y-auto flex flex-col"
           >
-            {/* Close Button - Top Right */}
-            <button
-              onClick={() => setShowMobileMenu(false)}
-              className="absolute top-6 right-6 w-10 h-10 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-white transition-all"
-              title="Close Menu"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
+            <nav aria-label="Primary" className="flex flex-col gap-1">
+              {navItems.map((item) => {
+                const isActive = activeButton === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => {
+                      item.action();
+                      setShowMenu(false);
+                    }}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`flex items-center justify-between py-3 text-2xl tracking-tight text-left transition-colors ${isActive
+                      ? 'text-gray-900 dark:text-white font-medium'
+                      : 'text-gray-500 dark:text-gray-400 font-normal'
+                      }`}
+                  >
+                    {item.label}
+                    {isActive && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
+                  </button>
+                );
+              })}
+            </nav>
 
-            <div className="flex-1 flex flex-col gap-8 max-w-sm mx-auto w-full">
-
-              {/* Primary Navigation */}
-              <div className="flex flex-col gap-6">
-                <button
-                  onClick={() => handleMobileMenuAction(() => {
-                    const event = new CustomEvent('qgpt:reset-to-default');
-                    window.dispatchEvent(event);
-                  })}
-                  className={`text-2xl font-light text-left transition-colors ${activeButton === 'ask-quran'
-                    ? 'text-amber-600 dark:text-amber-400 font-normal'
-                    : 'text-gray-900 dark:text-white'
-                    }`}
-                >
-                  Ask Quran
-                </button>
-
-                <button
-                  onClick={() => handleMobileMenuAction(() => {
-                    const event = new CustomEvent('qgpt:show-component', { detail: { component: 'read-quran' } });
-                    window.dispatchEvent(event);
-                  })}
-                  className={`text-2xl font-light text-left transition-colors ${activeButton === 'read-quran'
-                    ? 'text-amber-600 dark:text-amber-400 font-normal'
-                    : 'text-gray-900 dark:text-white'
-                    }`}
-                >
-                  Read Quran
-                </button>
-
-                <a
-                  href="https://tadabbur-iota.vercel.app"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => setShowMobileMenu(false)}
-                  className="text-2xl font-light text-left text-gray-900 dark:text-white hover:text-amber-600 dark:hover:text-amber-400 transition-colors flex items-center gap-2"
-                >
-                  Tadabbur
-                  <svg className="w-5 h-5 opacity-60" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
-                  </svg>
-                </a>
-
-
+            <div className="mt-auto pt-8 border-t border-gray-200 dark:border-gray-800">
+              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-3">Appearance</p>
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-900">
+                {themeOptions.map((opt) => (
+                  <button
+                    key={opt.id}
+                    onClick={() => setTheme(opt.id)}
+                    aria-pressed={theme === opt.id}
+                    className={`h-9 rounded-lg text-sm transition-colors ${theme === opt.id
+                      ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white font-medium shadow-sm'
+                      : 'text-gray-500 dark:text-gray-400'
+                      }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
-
-              {/* Secondary Navigation */}
-              <div className="flex flex-col gap-4 mt-8 pt-8 border-t border-gray-100 dark:border-gray-800">
-                <button
-                  onClick={() => handleMobileMenuAction(() => {
-                    window.open('https://buymeacoffee.com/qurangpt', '_blank');
-                  })}
-                  className="text-lg text-left text-amber-600 dark:text-amber-500 font-light hover:text-amber-700 dark:hover:text-amber-400 transition-colors"
-                >
-                  Support Project
-                </button>
-              </div>
-
-              {/* Minimal Theme Toggle */}
-              <div className="mt-auto pt-6 flex gap-6">
-                <button
-                  onClick={() => handleMobileMenuAction(() => {
-                    if (!mounted) return;
-                    setTheme?.('light');
-                  })}
-                  className={`text-sm tracking-widest uppercase transition-colors ${theme === 'light'
-                    ? 'text-gray-900 dark:text-white font-medium border-b border-gray-900 dark:border-white'
-                    : 'text-gray-400 dark:text-gray-600'
-                    }`}
-                >
-                  Light
-                </button>
-                <button
-                  onClick={() => handleMobileMenuAction(() => {
-                    if (!mounted) return;
-                    setTheme?.('dark');
-                  })}
-                  className={`text-sm tracking-widest uppercase transition-colors ${theme === 'dark'
-                    ? 'text-gray-900 dark:text-white font-medium border-b border-gray-900 dark:border-white'
-                    : 'text-gray-400 dark:text-gray-600'
-                    }`}
-                >
-                  Dark
-                </button>
-              </div>
-
             </div>
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* Desktop: Close Button (Reset to Default) - Top Right */}
-      <button
-        onClick={() => {
-          const event = new CustomEvent('qgpt:reset-to-default');
-          window.dispatchEvent(event);
-        }}
-        className="hidden sm:flex absolute top-6 right-6 items-center justify-center w-10 h-10 rounded-full border border-gray-200 dark:border-gray-800 bg-white/50 dark:bg-black/20 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all text-gray-500 dark:text-gray-400 hover:text-red-500 dark:hover:text-red-400 backdrop-blur-sm"
-        title="Close View"
-      >
-        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-        </svg>
-      </button>
-
-      {/* Desktop: Vertical layout - Positioned on the Right Side */}
-      <div className="hidden sm:flex flex-col items-end gap-3 absolute top-20 right-6 z-50">
-
-        {/* Back to Home Button - Simplified */}
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={handleBackToHome}
-          className="flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur-md border border-gray-200 dark:border-gray-700 shadow-sm hover:shadow-md transition-all text-gray-600 dark:text-gray-300 min-w-[140px]"
-          title="Back to home"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
-          </svg>
-          <span className="text-sm font-medium">Home</span>
-        </motion.button>
-
-        {/* Text Size Toggle Button */}
-        {userQuestion && onTextSizeChange && (
-          <TextSizeToggle
-            onSizeChange={onTextSizeChange}
-            currentSize={textSize}
-            className="shadow-sm hover:shadow-md"
-            variant="header"
-          />
-        )}
-
-        {/* Share Button */}
-        {userQuestion && (
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={handleShareClick}
-            className="flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur-md border border-gray-200 dark:border-gray-700 shadow-sm hover:shadow-md transition-all text-gray-600 dark:text-gray-300 hover:text-amber-500 dark:hover:text-amber-400 min-w-[140px]"
-            title="Share this conversation"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.367 2.684 3 3 0 00-5.367-2.684z" />
-            </svg>
-            <span className="text-sm font-medium">Share</span>
-          </motion.button>
-        )}
-
-      </div>
-
-      {/* Share Modal */}
-      <ShareModal
-        isOpen={showShareModal}
-        onClose={() => setShowShareModal(false)}
-        shareUrl={shareUrl || (typeof window !== 'undefined' ? window.location.href : '')}
-        title={userQuestion ? `QuranGPT: ${userQuestion}` : 'QuranGPT Answer'}
-        question={userQuestion || 'QuranGPT Question'}
-        isCreatingShare={isSharing}
-      />
-    </motion.header >
+    </header>
   );
 }

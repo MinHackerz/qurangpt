@@ -1,200 +1,222 @@
-'use client';
-
-import { motion } from 'framer-motion';
-import { ChevronLeftIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
+import { ChevronLeftIcon } from '@heroicons/react/24/outline';
+
+const LAST_UPDATED = 'December 2026';
+
+const sections = [
+  { id: 'at-a-glance', label: 'At a glance' },
+  { id: 'how-answers-are-made', label: 'How an answer is made' },
+  { id: 'ai-models', label: 'AI models' },
+  { id: 'sources', label: 'Sources' },
+  { id: 'your-data', label: 'What leaves your device' },
+  { id: 'storage', label: 'What is stored' },
+  { id: 'analytics', label: 'Analytics' },
+  { id: 'limitations', label: 'Limitations' },
+  { id: 'contact', label: 'Questions' },
+];
+
+function Section({ id, eyebrow, title, children }: { id: string; eyebrow: string; title: string; children: React.ReactNode }) {
+  return (
+    <section id={id} className="scroll-mt-24">
+      <p className="text-xs font-medium text-amber-700 dark:text-amber-400 mb-2">{eyebrow}</p>
+      <h2 className="text-2xl font-serif tracking-tight text-gray-900 dark:text-white mb-5">{title}</h2>
+      <div className="space-y-4 text-[17px] leading-[1.7] text-gray-700 dark:text-gray-300">{children}</div>
+    </section>
+  );
+}
+
+function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50">
+      <table className="w-full text-left text-[15px] leading-relaxed">
+        <thead>
+          <tr className="border-b border-gray-200 dark:border-gray-800">
+            {head.map((h) => (
+              <th key={h} scope="col" className="px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 whitespace-nowrap">{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+          {rows.map((row, i) => (
+            <tr key={i} className="align-top">
+              {row.map((cell, j) => (
+                <td key={j} className={`px-4 py-3 ${j === 0 ? 'font-medium text-gray-900 dark:text-gray-100 whitespace-nowrap' : 'text-gray-600 dark:text-gray-400'}`}>{cell}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const ext = (href: string, label: string) => (
+  <a href={href} target="_blank" rel="noopener noreferrer" className="text-amber-700 dark:text-amber-400 underline decoration-amber-700/30 underline-offset-2 hover:decoration-amber-700">
+    {label}
+  </a>
+);
 
 export default function TransparencyPage() {
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.2 }}
-      className="min-h-screen bg-transparent"
-    >
-      {/* Sticky Header - Matching ReadQuran style */}
-      <div className="sticky top-0 z-30 backdrop-blur-md">
-        <div className="max-w-4xl mx-auto px-6 h-16 flex items-center">
-          <Link
-            href="/"
-            className="group flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors"
-          >
-            <ChevronLeftIcon className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-            Back to Home
+    <div className="min-h-screen">
+      <div className="sticky top-0 z-30 bg-gray-50/85 dark:bg-gray-950/85 backdrop-blur-md border-b border-gray-200/70 dark:border-gray-800/70">
+        <div className="max-w-5xl mx-auto px-5 sm:px-8 h-14 flex items-center">
+          <Link href="/" className="group flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors">
+            <ChevronLeftIcon className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
+            Back to QuranGPT
           </Link>
         </div>
       </div>
 
-      {/* Content */}
-      <div className="max-w-3xl mx-auto px-6 sm:px-8 pt-12 pb-24">
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
-        >
-          {/* Page Title */}
-          <header className="mb-16 text-center">
-            <h1 className="text-4xl md:text-5xl font-serif text-gray-900 dark:text-gray-50 mb-4 tracking-tight">
-              Transparency
-            </h1>
-            <p className="text-gray-500 dark:text-gray-400 font-light text-lg max-w-xl mx-auto">
-              Our commitment to openness about how QuranGPT works, the sources we use, and how we handle your data.
+      <div className="max-w-5xl mx-auto px-5 sm:px-8 pt-12 pb-24 lg:grid lg:grid-cols-[200px_1fr] lg:gap-16">
+        {/* Table of contents */}
+        <nav aria-label="On this page" className="hidden lg:block">
+          <div className="sticky top-24">
+            <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-3">On this page</p>
+            <ul className="space-y-2 text-sm">
+              {sections.map((s) => (
+                <li key={s.id}>
+                  <a href={`#${s.id}`} className="text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors">{s.label}</a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </nav>
+
+        <article className="max-w-[68ch]">
+          <header className="mb-14">
+            <h1 className="text-4xl sm:text-5xl font-serif tracking-tight text-gray-900 dark:text-white">Transparency</h1>
+            <p className="mt-4 text-lg leading-relaxed text-gray-600 dark:text-gray-400">
+              Exactly how QuranGPT produces its answers, which AI models and sources it relies on, what data leaves your device, and where it can go wrong.
             </p>
+            <p className="mt-3 text-sm text-gray-500 dark:text-gray-500">Last updated {LAST_UPDATED}</p>
           </header>
 
-          {/* Content Sections */}
           <div className="space-y-16">
+            <Section id="at-a-glance" eyebrow="Summary" title="At a glance">
+              <ul className="space-y-3">
+                {[
+                  ['No accounts.', 'QuranGPT has no sign-up, no login and no user profiles.'],
+                  ['AI chooses, sources supply.', 'The AI picks which ayahs and hadith are relevant. The Arabic text, translations, recitations and tafsir you see are fetched from established sources, not written by the AI.'],
+                  ['Explanations are AI-written.', 'Summaries and explanations are generated by OpenAI models and can contain mistakes.'],
+                  ['Your questions are sent to OpenAI', 'to generate answers. QuranGPT itself keeps no history of your questions.'],
+                  ['Shared links expire.', 'If you share an answer, a copy is stored for 7 days and then deleted.'],
+                  ['Analytics are used.', 'Google Analytics and Microsoft Clarity measure usage. Details below.'],
+                  ['Not a fatwa.', 'Nothing here replaces a qualified scholar.'],
+                ].map(([strong, rest]) => (
+                  <li key={strong} className="flex gap-3">
+                    <span className="mt-[0.7em] w-1.5 h-1.5 rounded-full bg-amber-500 flex-shrink-0" />
+                    <span><strong className="font-semibold text-gray-900 dark:text-white">{strong}</strong> {rest}</span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
 
-            {/* AI Technology */}
-            <section>
-              <h2 className="text-xs font-medium tracking-wide text-amber-600 dark:text-amber-400 uppercase mb-3">
-                AI Technology
-              </h2>
-              <h3 className="text-2xl font-serif text-gray-900 dark:text-white mb-6">
-                Powered by Google Gemini & OpenAI
-              </h3>
-              <div className="space-y-6">
-                <div className="border-l-2 border-gray-200 dark:border-gray-800 pl-6">
-                  <h4 className="font-medium text-gray-900 dark:text-white mb-2">Primary: Google Gemini</h4>
-                  <p className="text-gray-600 dark:text-gray-400 leading-relaxed font-light">
-                    Google's Gemini AI model serves as our primary language model, designed for multilingual understanding with high accuracy and nuanced responses.
-                  </p>
-                </div>
-                <div className="border-l-2 border-gray-200 dark:border-gray-800 pl-6">
-                  <h4 className="font-medium text-gray-900 dark:text-white mb-2">Fallback: OpenAI GPT-4o-mini</h4>
-                  <p className="text-gray-600 dark:text-gray-400 leading-relaxed font-light">
-                    OpenAI's GPT-4o-mini model is available as a fallback when Gemini is unavailable, ensuring uninterrupted service and reliable responses at all times.
-                  </p>
-                </div>
-                <div className="border-l-2 border-gray-200 dark:border-gray-800 pl-6">
-                  <h4 className="font-medium text-gray-900 dark:text-white mb-2">Training Data</h4>
-                  <p className="text-gray-600 dark:text-gray-400 leading-relaxed font-light">
-                    Both models are trained on diverse datasets including Islamic texts, scholarly works, and general knowledge to provide contextual and accurate responses.
-                  </p>
-                </div>
-              </div>
-            </section>
+            <Section id="how-answers-are-made" eyebrow="Process" title="How an answer is made">
+              <ol className="space-y-4">
+                {[
+                  ['Understanding', 'Your question is sent to an OpenAI model, which identifies the ayahs most relevant to it (by surah and ayah number).'],
+                  ['Retrieval', 'For each reference, the Arabic text (Uthmani script), an English translation and a recitation are fetched from AlQuran.cloud. The AI does not write Quranic text.'],
+                  ['Tafsir (optional, on by default)', 'Classical commentary for each ayah is fetched from the Quran API tafsir dataset (Ibn Kathir, Maarif-ul-Quran, Tazkirul Quran).'],
+                  ['Web search (optional)', 'Tavily searches the web for articles about each specific ayah or hadith reference. Your question text is not used as the search query.'],
+                  ['Explanation', 'An OpenAI model writes an explanation of each ayah in the context of your question, drawing on the retrieved tafsir and articles.'],
+                  ['Hadith (optional)', 'The model suggests relevant narrations, primarily from Sahih al-Bukhari and Sahih Muslim. Their text is then fetched from the Hadith API, and the model explains them in context.'],
+                  ['Follow-ups (optional)', 'The model suggests related questions you may want to ask next.'],
+                ].map(([title, body], i) => (
+                  <li key={title} className="flex gap-4">
+                    <span className="flex-shrink-0 w-7 h-7 rounded-full border border-gray-300 dark:border-gray-700 text-sm font-medium flex items-center justify-center text-gray-600 dark:text-gray-300 tabular-nums">{i + 1}</span>
+                    <span><strong className="font-semibold text-gray-900 dark:text-white">{title}.</strong> {body}</span>
+                  </li>
+                ))}
+              </ol>
+              <p>You choose which optional steps run using the options button in the question box. Questions in other languages are detected automatically and answered in the same language.</p>
+            </Section>
 
-            {/* Data Sources */}
-            <section>
-              <h2 className="text-xs font-medium tracking-wide text-amber-600 dark:text-amber-400 uppercase mb-3">
-                Data Sources
-              </h2>
-              <h3 className="text-2xl font-serif text-gray-900 dark:text-white mb-6">
-                Authentic Islamic Sources
-              </h3>
-              <div className="space-y-6">
-                <div className="border-l-2 border-gray-200 dark:border-gray-800 pl-6">
-                  <h4 className="font-medium text-gray-900 dark:text-white mb-2">Quran Text</h4>
-                  <p className="text-gray-600 dark:text-gray-400 leading-relaxed font-light">
-                    Authentic Quranic text from reliable sources with accurate Arabic script and multiple verified translations.
-                  </p>
-                </div>
-                <div className="border-l-2 border-gray-200 dark:border-gray-800 pl-6">
-                  <h4 className="font-medium text-gray-900 dark:text-white mb-2">Hadith Collections</h4>
-                  <p className="text-gray-600 dark:text-gray-400 leading-relaxed font-light">
-                    Sahih Bukhari, Sahih Muslim, Sunan Abu Dawood, Sunan Ibn Majah, and Jami' at-Tirmidhi.
-                  </p>
-                </div>
-                <div className="border-l-2 border-gray-200 dark:border-gray-800 pl-6">
-                  <h4 className="font-medium text-gray-900 dark:text-white mb-2">Tafsir Sources</h4>
-                  <p className="text-gray-600 dark:text-gray-400 leading-relaxed font-light">
-                    Multiple classical and contemporary tafsir works for comprehensive Quranic interpretations.
-                  </p>
-                </div>
-              </div>
-            </section>
+            <Section id="ai-models" eyebrow="Technology" title="AI models">
+              <p>All AI features use models from {ext('https://openai.com', 'OpenAI')} through their API. QuranGPT does not train or fine-tune any model.</p>
+              <Table
+                head={['Model', 'Used for']}
+                rows={[
+                  ['GPT-4o mini', 'Finding relevant ayahs, writing explanations, hadith selection and explanation, follow-up questions, “Improve question”'],
+                  ['GPT-4o', 'Longer, higher-quality translation tasks'],
+                  ['ElevenLabs Scribe', 'Voice input: converts your recording to text (only when you use the microphone)'],
+                ]}
+              />
+              <p className="text-[15px] text-gray-500 dark:text-gray-400">The operator can switch the OpenAI model through configuration; if that happens, this page will be updated.</p>
+            </Section>
 
-            {/* Privacy & Security */}
-            <section>
-              <h2 className="text-xs font-medium tracking-wide text-amber-600 dark:text-amber-400 uppercase mb-3">
-                Privacy & Security
-              </h2>
-              <h3 className="text-2xl font-serif text-gray-900 dark:text-white mb-6">
-                Your Data is Protected
-              </h3>
-              <div className="space-y-6">
-                <div className="border-l-2 border-gray-200 dark:border-gray-800 pl-6">
-                  <h4 className="font-medium text-gray-900 dark:text-white mb-2">Data Handling</h4>
-                  <p className="text-gray-600 dark:text-gray-400 leading-relaxed font-light">
-                    Questions are processed securely with no permanent storage. Data is retained temporarily only for processing.
-                  </p>
-                </div>
-                <div className="border-l-2 border-gray-200 dark:border-gray-800 pl-6">
-                  <h4 className="font-medium text-gray-900 dark:text-white mb-2">No Personal Data Collection</h4>
-                  <p className="text-gray-600 dark:text-gray-400 leading-relaxed font-light">
-                    We do not collect personal information, track users, or store any identifying data.
-                  </p>
-                </div>
-                <div className="border-l-2 border-gray-200 dark:border-gray-800 pl-6">
-                  <h4 className="font-medium text-gray-900 dark:text-white mb-2">Secure Processing</h4>
-                  <p className="text-gray-600 dark:text-gray-400 leading-relaxed font-light">
-                    All data transmission is encrypted using industry-standard security practices.
-                  </p>
-                </div>
-              </div>
-            </section>
+            <Section id="sources" eyebrow="Content" title="Sources">
+              <Table
+                head={['Content', 'Source']}
+                rows={[
+                  ['Quran Arabic text, translations, recitations', <>{ext('https://alquran.cloud', 'AlQuran.cloud')} — Uthmani text; Muhammad Asad and Saheeh International translations in answers; Mishary Alafasy recitation by default</>],
+                  ['Tafsir', <>{ext('https://quranapi.pages.dev', 'Quran API')} — Ibn Kathir, Maarif-ul-Quran, Tazkirul Quran</>],
+                  ['Hadith', <>{ext('https://hadithapi.pages.dev', 'Hadith API')} — the six major collections, prioritising Bukhari and Muslim</>],
+                  ['Web articles', <>{ext('https://tavily.com', 'Tavily')} search (only when Web search is on)</>],
+                  ['Hijri date (for Eid greetings)', ext('https://aladhan.com', 'Aladhan')],
+                ]}
+              />
+              <p>Every answer lists its references in the <strong className="font-semibold text-gray-900 dark:text-white">Citations</strong> panel so you can check them yourself.</p>
+            </Section>
 
-            {/* Accuracy & Reliability */}
-            <section>
-              <h2 className="text-xs font-medium tracking-wide text-amber-600 dark:text-amber-400 uppercase mb-3">
-                Accuracy & Reliability
-              </h2>
-              <h3 className="text-2xl font-serif text-gray-900 dark:text-white mb-6">
-                Commitment to Accuracy
-              </h3>
-              <div className="space-y-6">
-                <div className="border-l-2 border-gray-200 dark:border-gray-800 pl-6">
-                  <h4 className="font-medium text-gray-900 dark:text-white mb-2">Source Verification</h4>
-                  <p className="text-gray-600 dark:text-gray-400 leading-relaxed font-light">
-                    All Quranic verses and hadith references are verified against authentic sources.
-                  </p>
-                </div>
-                <div className="border-l-2 border-gray-200 dark:border-gray-800 pl-6">
-                  <h4 className="font-medium text-gray-900 dark:text-white mb-2">Continuous Improvement</h4>
-                  <p className="text-gray-600 dark:text-gray-400 leading-relaxed font-light">
-                    We regularly update and refine our system to improve response accuracy and reliability.
-                  </p>
-                </div>
-                <div className="border-l-2 border-amber-500/30 dark:border-amber-500/30 pl-6 bg-amber-50/50 dark:bg-amber-900/10 py-4 pr-4 rounded-r-lg">
-                  <h4 className="font-medium text-gray-900 dark:text-white mb-2">Important Note</h4>
-                  <p className="text-gray-600 dark:text-gray-400 leading-relaxed font-light">
-                    AI responses are educational starting points only. Always verify with authentic Islamic scholars and trusted sources before making any religious decisions.
-                  </p>
-                </div>
-              </div>
-            </section>
+            <Section id="your-data" eyebrow="Privacy" title="What leaves your device">
+              <Table
+                head={['When you…', 'What is sent', 'To']}
+                rows={[
+                  ['Ask a question', 'Your question text', 'OpenAI (via our server)'],
+                  ['Turn on Web search', 'Ayah or hadith references (not your question)', 'Tavily'],
+                  ['Use voice input', 'Your audio recording', 'ElevenLabs (via our server)'],
+                  ['Share an answer', 'The question and answer text', 'Netlify Blobs storage'],
+                  ['Read or listen to the Quran', 'Which surah or ayah you requested', 'AlQuran.cloud, Quran API'],
+                ]}
+              />
+              <p>Location is not collected. Requests to AI providers go through our server, so they don’t receive your IP address directly. OpenAI and ElevenLabs process data under their own API terms.</p>
+            </Section>
 
-            {/* Contact */}
-            <section className="pt-8 border-t border-gray-100 dark:border-gray-900">
-              <div className="text-center">
-                <p className="text-gray-500 dark:text-gray-400 mb-4 font-light">
-                  Have questions about our transparency practices?
-                </p>
-                <a
-                  href="https://menajul.vercel.app"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 text-sm font-medium text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors"
-                >
-                  Contact the Developer
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                  </svg>
-                </a>
-              </div>
-            </section>
+            <Section id="storage" eyebrow="Retention" title="What is stored">
+              <Table
+                head={['Data', 'Where', 'How long']}
+                rows={[
+                  ['Shared answers', 'Netlify Blobs', '7 days, then deleted automatically'],
+                  ['Theme, reading settings, last ayah read', 'Your browser (localStorage)', 'Until you clear site data'],
+                  ['Cached Hijri date', 'Your browser (localStorage)', '15 minutes'],
+                  ['Sidebar state', 'Your browser (sessionStorage)', 'Until the tab closes'],
+                ]}
+              />
+              <p>QuranGPT does not keep a database of questions or answers. Our hosting provider (Netlify) keeps standard, short-lived server logs.</p>
+            </Section>
 
-            {/* Footer */}
-            <footer className="text-center pt-8">
-              <p className="text-xs text-gray-400 dark:text-gray-500">
-                Last updated: December 20, 2025
+            <Section id="analytics" eyebrow="Measurement" title="Analytics">
+              <p>
+                We use {ext('https://policies.google.com/privacy', 'Google Analytics')} to count visits and a few events (for example, when an answer is shared or copied; the first 100 characters of the question are included with those events), and {ext('https://privacy.microsoft.com/privacystatement', 'Microsoft Clarity')}, which records anonymised interactions and heatmaps to help us find usability problems. Both set cookies. You can block them with any standard content blocker and QuranGPT will keep working.
               </p>
-            </footer>
+            </Section>
 
+            <Section id="limitations" eyebrow="Honesty" title="Limitations">
+              <ul className="space-y-3">
+                {[
+                  'AI can pick a less relevant ayah, misread context, or state something with more confidence than is warranted.',
+                  'Explanations are summaries, not rulings. For matters of fiqh, consult a qualified scholar.',
+                  'Translations are interpretations of meaning; the Arabic is the Quran.',
+                  'Hadith grading shown comes from the source collection. The AI does not grade hadith.',
+                  'Web articles are third-party content of varying quality.',
+                ].map((t) => (
+                  <li key={t} className="flex gap-3">
+                    <span className="mt-[0.7em] w-1.5 h-1.5 rounded-full bg-gray-400 flex-shrink-0" />
+                    <span>{t}</span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+
+            <Section id="contact" eyebrow="Contact" title="Questions or corrections">
+              <p>
+                Found a wrong reference or something on this page that doesn’t match what the app does? Please get in touch through {ext('https://menajul.com', 'menajul.com')}.
+              </p>
+            </Section>
           </div>
-        </motion.div>
+        </article>
       </div>
-    </motion.div>
+    </div>
   );
 }

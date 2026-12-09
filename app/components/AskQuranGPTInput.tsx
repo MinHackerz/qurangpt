@@ -31,6 +31,8 @@ export interface AskQuranGPTInputProps {
     textSize: 'small' | 'medium' | 'large';
   }) => void;
   onReset?: () => void;
+  /** When provided, a stop button replaces send while processing. */
+  onStop?: () => void;
   isProcessing?: boolean; // To disable input during processing
   placeholder?: string;
 }
@@ -42,6 +44,7 @@ export default function AskQuranGPTInput({
   onContentTypeChange,
   onSend,
   onReset,
+  onStop,
   isProcessing = false,
   placeholder = "Ask QuranGPT..."
 }: AskQuranGPTInputProps) {
@@ -143,9 +146,9 @@ export default function AskQuranGPTInput({
     });
   };
 
-  // Handle Enter key press
-  const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+  // Enter sends; Shift+Enter inserts a newline; ignore while composing (IME)
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSend();
     }
@@ -308,286 +311,220 @@ export default function AskQuranGPTInput({
     startRecognition();
   }, [isListening, startRecognition]);
 
-  return (
-    <>
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: 20 }}
-        transition={{ duration: 0.3 }}
-        className="w-full max-w-4xl mx-auto px-4 sm:px-0"
-        style={{ overflow: 'visible' }}
-      >
-        {/* Content Type Dropdown - Floating above input */}
-        <AnimatePresence>
-          {showContentTypeDropdown && (
-            <motion.div
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 6 }}
-              transition={{ duration: 0.12, ease: "easeOut" }}
-              className="absolute z-[60] bg-white/95 dark:bg-gray-950/95 backdrop-blur-xl border border-gray-200/50 dark:border-gray-800/50 rounded-xl shadow-xl shadow-gray-900/5 dark:shadow-black/30 py-2 px-1 min-w-[180px] content-type-dropdown bottom-[110%] left-4"
-            >
-              {[
-                { id: 'tafsir', label: 'Tafsir' },
-                { id: 'hadith', label: 'Hadith' },
-                { id: 'webSearch', label: 'Web Search' },
-                { id: 'suggestedQuestions', label: 'Follow-up' }
-              ].map((type) => {
-                const isActive = currentContentTypes[type.id as keyof typeof currentContentTypes];
-                return (
-                  <button
-                    key={type.id}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      handleContentTypeToggle(type.id as any);
-                    }}
-                    className="w-full px-3 py-2 flex items-center justify-between gap-4 rounded-lg transition-colors duration-150 hover:bg-gray-50 dark:hover:bg-gray-900/50 group"
-                  >
-                    <span className={`text-sm font-medium transition-colors ${isActive ? 'text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400'}`}>
-                      {type.label}
-                    </span>
-                    <div className={`w-8 h-5 rounded-full p-0.5 transition-all duration-200 ${isActive ? 'bg-amber-500' : 'bg-gray-200 dark:bg-gray-700'}`}>
-                      <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${isActive ? 'translate-x-3' : 'translate-x-0'}`} />
-                    </div>
-                  </button>
-                );
-              })}
-            </motion.div>
-          )}
-        </AnimatePresence>
+  const contentTypeOptions: Array<{ id: keyof typeof currentContentTypes; label: string; description: string }> = [
+    { id: 'tafsir', label: 'Tafsir', description: 'Classical commentary on each ayah' },
+    { id: 'hadith', label: 'Hadith', description: 'Related prophetic narrations' },
+    { id: 'webSearch', label: 'Web search', description: 'Scholarly articles from the web' },
+    { id: 'suggestedQuestions', label: 'Follow-ups', description: 'Suggested next questions' },
+  ];
 
-        {/* Wave Animation & Voice Input Status */}
-        <AnimatePresence>
-          {isListening && (
-            <motion.div
-              key="voice-wave"
-              layout
-              initial={{ opacity: 0, height: 0, marginBottom: 0 }}
-              animate={{ opacity: 1, height: 'auto', marginBottom: 16 }}
-              exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-              className="flex flex-col items-center justify-center overflow-hidden w-full relative z-50"
-            >
-              <div className="flex items-center justify-center gap-1.5 h-12 mb-2 p-2 rounded-xl bg-gray-50/50 dark:bg-gray-800/50 backdrop-blur-sm border border-gray-100 dark:border-gray-700/50">
+  const hasText = inputValue.trim().length > 0;
+  const iconButton = 'flex items-center justify-center w-8 h-8 rounded-lg transition-colors focus-ring';
+
+  return (
+    <div className="relative w-full">
+      {/* Tools menu */}
+      <AnimatePresence>
+        {showContentTypeDropdown && (
+          <motion.div
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 4 }}
+            transition={{ duration: 0.12, ease: 'easeOut' }}
+            role="menu"
+            className="content-type-dropdown absolute z-[60] bottom-[calc(100%+8px)] left-0 w-72 max-w-[calc(100vw-2rem)] p-1.5 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-lg shadow-gray-900/5 dark:shadow-black/40"
+          >
+            <div className="px-2.5 pt-1.5 pb-2 text-xs font-medium text-gray-500 dark:text-gray-400">Include in answer</div>
+            {contentTypeOptions.map((type) => {
+              const isActive = currentContentTypes[type.id];
+              return (
+                <button
+                  key={type.id}
+                  role="menuitemcheckbox"
+                  aria-checked={isActive}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleContentTypeToggle(type.id);
+                  }}
+                  className="w-full px-2.5 py-2 flex items-center justify-between gap-3 rounded-lg text-left transition-colors hover:bg-gray-50 dark:hover:bg-gray-800/60"
+                >
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-gray-900 dark:text-gray-100">{type.label}</span>
+                    <span className="block text-xs text-gray-500 dark:text-gray-400 truncate">{type.description}</span>
+                  </span>
+                  <span className={`flex-shrink-0 w-8 h-[18px] rounded-full p-0.5 transition-colors ${isActive ? 'bg-amber-500' : 'bg-gray-200 dark:bg-gray-700'}`}>
+                    <span className={`block w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform ${isActive ? 'translate-x-[14px]' : 'translate-x-0'}`} />
+                  </span>
+                </button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Voice input status */}
+      <AnimatePresence>
+        {isListening && (
+          <motion.div
+            key="voice-wave"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="overflow-hidden"
+          >
+            <div className="mb-2 flex items-center justify-center gap-3 py-2">
+              <div className="flex items-center gap-1 h-5" aria-hidden="true">
                 {[...Array(5)].map((_, i) => (
-                  <motion.div
+                  <motion.span
                     key={i}
-                    className="w-1.5 bg-amber-500 dark:bg-amber-400 rounded-full shadow-[0_0_8px_rgba(245,158,11,0.4)]"
-                    animate={{
-                      height: [8, 32, 8],
-                    }}
-                    transition={{
-                      duration: 0.8,
-                      repeat: Infinity,
-                      delay: i * 0.1,
-                      ease: "easeInOut"
-                    }}
+                    className="w-1 bg-amber-500 rounded-full"
+                    animate={{ height: [4, 18, 4] }}
+                    transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.1, ease: 'easeInOut' }}
                   />
                 ))}
               </div>
-              <p className="text-sm font-medium text-amber-600 dark:text-amber-400 animate-pulse text-center">
-                Listening...
-              </p>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              <span className="text-sm text-gray-600 dark:text-gray-300">Listening… tap stop when done</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-        <div className="relative group">
-          {/* Running Line Border - Shows when typing */}
-          {inputValue.trim() && (
-            <>
-              {/* Light mode: neon green animation */}
-              <div
-                className="absolute -inset-[1px] rounded-3xl animate-border-run-smooth pointer-events-none dark:hidden blur-[1px]"
-                style={{
-                  background: `conic-gradient(from var(--border-angle, 0deg), 
-                    rgba(245, 158, 11, 0.4) 0deg,
-                    rgba(251, 191, 36, 0.7) 35deg,
-                    rgba(252, 211, 77, 1) 45deg,
-                    rgba(251, 191, 36, 0.7) 55deg,
-                    rgba(245, 158, 11, 0.2) 100deg,
-                    rgba(209, 213, 219, 0.15) 180deg,
-                    rgba(245, 158, 11, 0.2) 260deg,
-                    rgba(245, 158, 11, 0.4) 360deg
-                  )`,
-                  mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-                  maskComposite: 'exclude',
-                  WebkitMaskComposite: 'xor',
-                  padding: '1.5px',
-                  filter: 'drop-shadow(0 0 2px rgba(245, 158, 11, 0.5))',
-                }}
-              />
-              {/* Dark mode: bright white/green animation */}
-              <div
-                className="absolute -inset-[1px] rounded-3xl animate-border-run-smooth pointer-events-none hidden dark:block blur-[1px]"
-                style={{
-                  background: `conic-gradient(from var(--border-angle, 0deg), 
-                    rgba(251, 191, 36, 0.5) 0deg,
-                    rgba(253, 230, 138, 0.8) 30deg,
-                    rgba(255, 255, 255, 0.95) 45deg,
-                    rgba(253, 230, 138, 0.8) 60deg,
-                    rgba(251, 191, 36, 0.4) 90deg,
-                    rgba(75, 85, 99, 0.3) 180deg,
-                    rgba(251, 191, 36, 0.4) 270deg,
-                    rgba(251, 191, 36, 0.5) 360deg
-                  )`,
-                  mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-                  maskComposite: 'exclude',
-                  WebkitMaskComposite: 'xor',
-                  padding: '1px',
-                }}
-              />
-            </>
-          )}
+      {/* Composer */}
+      <div
+        className={`relative rounded-2xl border bg-white dark:bg-gray-900 shadow-sm transition-[border-color,box-shadow] duration-150 border-gray-200 dark:border-gray-800 focus-within:border-amber-400/70 dark:focus-within:border-amber-500/40 focus-within:shadow-[0_0_0_4px_rgba(245,158,11,0.08)] ${isProcessing ? 'opacity-90' : ''}`}
+      >
+        <label htmlFor="ask-quran-input" className="sr-only">Ask a question</label>
+        <textarea
+          id="ask-quran-input"
+          value={inputValue}
+          onChange={(e) => handleValueChange(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder={placeholder}
+          rows={2}
+          disabled={isProcessing}
+          className="block w-full bg-transparent text-gray-900 dark:text-gray-100 border-none resize-none focus:outline-none text-base leading-relaxed placeholder:text-gray-400 dark:placeholder:text-gray-500 pt-3.5 px-4 pb-1 overflow-y-auto scrollbar-hide disabled:cursor-not-allowed"
+          style={{ minHeight: '60px', maxHeight: '160px' }}
+        />
 
-          {/* Input Container */}
-          <div className={`relative bg-white/60 dark:bg-gray-950/60 backdrop-blur-2xl ${inputValue.trim() ? '' : 'border border-gray-200 dark:border-gray-800'} rounded-3xl transition-all duration-300 ${isProcessing ? 'opacity-70 pointer-events-none' : ''}`}>
-
-            {/* Text Area */}
-            <textarea
-              value={inputValue}
-              onChange={(e) => handleValueChange(e.target.value)}
-              onKeyPress={handleKeyPress}
-              placeholder={placeholder}
-              rows={2}
+        <div className="flex items-center justify-between gap-2 px-2 pb-2">
+          {/* Left: tools */}
+          <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
+            <button
+              onClick={() => setShowContentTypeDropdown(!showContentTypeDropdown)}
               disabled={isProcessing}
-              className="w-full bg-transparent text-gray-900 dark:text-white border-none resize-none focus:outline-none text-base sm:text-lg leading-relaxed placeholder:text-gray-400 dark:placeholder:text-gray-500 py-4 px-3 sm:px-4 pb-12 overflow-y-auto scrollbar-hide"
-              style={{
-                minHeight: '80px',
-                maxHeight: '160px',
-              }}
-            />
+              className={`plus-icon-button ${iconButton} ${showContentTypeDropdown
+                ? 'bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white'
+                : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-gray-800'
+                }`}
+              title="Answer options"
+              aria-label="Answer options"
+              aria-haspopup="menu"
+              aria-expanded={showContentTypeDropdown}
+            >
+              <svg className="w-[18px] h-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M4 6h10M4 12h6M4 18h10M17 4v4M14 6h6M13 10v4M10 12h6M17 16v4M14 18h6" />
+              </svg>
+            </button>
 
-            {/* Floating Action Buttons - Bottom Right */}
-            <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
-              {/* Speech Button */}
-              <AnimatePresence>
-                {isSpeechSupported && !inputValue.trim() && (
-                  <motion.button
-                    initial={{ opacity: 0, scale: 0.8 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.8 }}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      handleSpeechRecognition();
-                    }}
-                    disabled={isProcessing}
-                    className={`flex items-center justify-center w-7 h-7 rounded-full transition-all duration-200 ${isListening
-                      ? 'bg-red-50 dark:bg-red-900/20 text-red-500 animate-pulse border border-red-300 dark:border-red-500/50'
-                      : 'text-amber-500 dark:text-amber-400/70 border border-amber-200 dark:border-amber-500/30 hover:bg-amber-50 dark:hover:bg-amber-900/20'
-                      }`}
-                    title="Voice input"
-                    type="button"
-                  >
-                    {isListening ? (
-                      <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" /></svg>
-                    ) : (
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
-                    )}
-                  </motion.button>
-                )}
-              </AnimatePresence>
-
-              {/* Improve Button */}
-              <AnimatePresence>
-                {inputValue.trim() && hasMinimumWords(inputValue) && !hasBeenImproved && (
-                  <motion.button
-                    initial={{ opacity: 0, scale: 0.8 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.8 }}
-                    onClick={handleImproveQuestion}
-                    disabled={isImproving || isProcessing}
-                    className="w-7 h-7 flex items-center justify-center rounded-full text-amber-500 border border-amber-200 dark:border-amber-500/30 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-all"
-                    title="Improve question"
-                  >
-                    {isImproving ? (
-                      <svg className="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-                    ) : (
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-                    )}
-                  </motion.button>
-                )}
-              </AnimatePresence>
-
-              {/* Clear Button - Always visible when onReset is provided */}
-              {onReset && (
-                <button
-                  onClick={onReset}
+            <AnimatePresence mode="popLayout" initial={false}>
+              {contentTypeOptions.filter((t) => currentContentTypes[t.id]).map((type) => (
+                <motion.button
+                  key={type.id}
+                  layout
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.95 }}
+                  onClick={() => handleContentTypeToggle(type.id)}
                   disabled={isProcessing}
-                  className="w-7 h-7 flex items-center justify-center rounded-full text-red-400 dark:text-red-400/70 border border-red-200 dark:border-red-500/30 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all"
-                  title="Clear"
+                  title={`Remove ${type.label}`}
+                  className="group/pill inline-flex items-center gap-1 h-7 pl-2.5 pr-2 rounded-full text-xs font-medium whitespace-nowrap bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 transition-colors"
                 >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              )}
-
-              {/* Send Button */}
-              <button
-                onClick={handleSend}
-                disabled={!inputValue.trim() || isProcessing}
-                className={`flex items-center justify-center w-7 h-7 rounded-full transition-all duration-200 ${inputValue.trim() && !isProcessing
-                  ? 'bg-amber-500 text-white hover:bg-amber-600 hover:scale-105 active:scale-95'
-                  : 'bg-gray-100 dark:bg-gray-800 text-gray-300 dark:text-gray-600'
-                  }`}
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 12h14M12 5l7 7-7 7" />
-                </svg>
-              </button>
-            </div>
-
-            {/* Floating Tools Button - Bottom Left */}
-            <div className="absolute bottom-2 left-2 flex items-center gap-1.5">
-              <button
-                onClick={() => setShowContentTypeDropdown(!showContentTypeDropdown)}
-                disabled={isProcessing}
-                className={`plus-icon-button flex items-center justify-center w-7 h-7 rounded-full transition-all duration-200 ${showContentTypeDropdown
-                  ? 'bg-amber-500 text-white'
-                  : 'text-gray-400 hover:text-amber-600 hover:bg-amber-50 dark:text-gray-500 dark:hover:text-amber-400 dark:hover:bg-amber-900/20'
-                  }`}
-                title="Tools"
-              >
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                </svg>
-              </button>
-
-              {/* Active Tools Pills - Full text with minimal styling */}
-              <AnimatePresence mode="popLayout">
-                {Object.entries(currentContentTypes).map(([key, active]) => {
-                  if (!active) return null;
-                  let label = '';
-                  if (key === 'tafsir') label = 'Tafsir';
-                  if (key === 'hadith') label = 'Hadith';
-                  if (key === 'webSearch') label = 'Search';
-                  if (key === 'suggestedQuestions') label = 'Q&A';
-
-                  return (
-                    <motion.button
-                      key={key}
-                      initial={{ opacity: 0, scale: 0.9 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.9 }}
-                      onClick={() => handleContentTypeToggle(key as any)}
-                      disabled={isProcessing}
-                      className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/30 transition-all"
-                    >
-                      {label}
-                    </motion.button>
-                  );
-                })}
-              </AnimatePresence>
-            </div>
+                  {type.label}
+                  <svg className="w-3 h-3 opacity-50 group-hover/pill:opacity-100" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg>
+                </motion.button>
+              ))}
+            </AnimatePresence>
           </div>
 
-          {/* Hint Text */}
+          {/* Right: actions */}
+          <div className="flex items-center gap-1 flex-shrink-0">
+            {hasText && hasMinimumWords(inputValue) && !hasBeenImproved && !isProcessing && (
+              <button
+                onClick={handleImproveQuestion}
+                disabled={isImproving}
+                className={`${iconButton} text-gray-500 hover:text-amber-600 hover:bg-amber-50 dark:text-gray-400 dark:hover:text-amber-400 dark:hover:bg-amber-500/10`}
+                title="Improve question"
+                aria-label="Improve question"
+              >
+                {isImproving ? (
+                  <span className="w-4 h-4 rounded-full border-2 border-gray-300 dark:border-gray-600 border-t-amber-500 animate-spin" />
+                ) : (
+                  <svg className="w-[18px] h-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456z" /></svg>
+                )}
+              </button>
+            )}
 
+            {onReset && hasText && !isProcessing && (
+              <button
+                onClick={onReset}
+                className={`${iconButton} text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-gray-800`}
+                title="Clear"
+                aria-label="Clear"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+              </button>
+            )}
+
+            {isSpeechSupported && !hasText && !isProcessing && (
+              <button
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleSpeechRecognition();
+                }}
+                className={`${iconButton} ${isListening
+                  ? 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400'
+                  : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-gray-800'
+                  }`}
+                title={isListening ? 'Stop recording' : 'Voice input'}
+                aria-label={isListening ? 'Stop recording' : 'Voice input'}
+                type="button"
+              >
+                {isListening ? (
+                  <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+                ) : (
+                  <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
+                )}
+              </button>
+            )}
+
+            {isProcessing && onStop ? (
+              <button
+                onClick={onStop}
+                className={`${iconButton} bg-gray-900 text-white hover:bg-gray-700 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200`}
+                title="Stop generating"
+                aria-label="Stop generating"
+              >
+                <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" /></svg>
+              </button>
+            ) : (
+              <button
+                onClick={handleSend}
+                disabled={!hasText || isProcessing}
+                className={`${iconButton} ${hasText && !isProcessing
+                  ? 'bg-amber-500 text-white hover:bg-amber-600 shadow-sm'
+                  : 'bg-gray-100 text-gray-400 dark:bg-gray-800 dark:text-gray-500 cursor-not-allowed'
+                  }`}
+                title="Send"
+                aria-label="Send question"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M12 19V5m0 0l-6 6m6-6l6 6" /></svg>
+              </button>
+            )}
+          </div>
         </div>
-      </motion.div>
-    </>
+      </div>
+    </div>
   );
 }

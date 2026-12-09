@@ -146,20 +146,19 @@ export default function SourcesSection({ content, textSize = 'small' }: SourcesS
                 <span className="text-xl font-medium text-gray-900 dark:text-white font-[var(--font-inter)] tracking-tight">
                   Citations
                 </span>
-                <span className="text-xs text-gray-500 dark:text-gray-400 font-medium tracking-wide uppercase">
-                  {sources.length} Sources Found
+                <span className="text-sm text-gray-500 dark:text-gray-400">
+                  {sources.length} {sources.length === 1 ? 'source' : 'sources'}
                 </span>
               </div>
 
               <button
                 onClick={() => setIsSidebarOpen(false)}
-                className="p-2 -mr-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-900 dark:hover:text-white transition-all duration-200 group"
+                aria-label="Close citations"
+                className="flex items-center justify-center w-9 h-9 -mr-2 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-gray-800 transition-colors focus-ring"
               >
-                <div className="p-1 border border-gray-200 dark:border-gray-700 rounded-full group-hover:border-gray-400 dark:group-hover:border-gray-500 transition-colors">
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </div>
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M6 18L18 6M6 6l12 12" />
+                </svg>
               </button>
             </div>
 

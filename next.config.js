@@ -42,10 +42,6 @@ const nextConfig = {
     remotePatterns: [
       {
         protocol: 'https',
-        hostname: 'cdn.buymeacoffee.com',
-      },
-      {
-        protocol: 'https',
         hostname: 'qurangpt.life',
       },
       {
