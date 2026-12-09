@@ -1035,7 +1035,8 @@ function HomeContent() {
         {/* Progress and answer */}
         {!activeComponent && (chatManager.isProcessing || chatManager.showSummary) && (
           <main className="relative z-10 pt-16 sm:pt-6 pb-56">
-            <div className="w-full max-w-4xl mx-auto px-5 sm:px-8">
+            <div className="w-full px-3 sm:px-8">
+            <div className="w-full max-w-3xl mx-auto">
               {chatManager.isProcessing && (
                 <div className="py-6 sm:py-10">
                   <ProgressIndicator
@@ -1080,7 +1081,7 @@ function HomeContent() {
                     </button>
                   </div>
 
-                  <div className="space-y-8 pt-2 sm:pt-8 pr-12 sm:pr-14">
+                  <div className="space-y-8 pt-2 sm:pt-8 pr-12 sm:pr-14 xl:pr-0">
                     {chatManager.submittedQuestion && (
                       <motion.div
                         initial={{ opacity: 0, y: 8 }}
@@ -1104,10 +1105,11 @@ function HomeContent() {
               )}
 
               {showAnswer && chatManager.displayedContent && (
-                <div className="pr-12 sm:pr-14">
+                <div className="pr-12 sm:pr-14 xl:pr-0">
                   <SourcesSection content={chatManager.displayedContent} textSize={textSize} />
                 </div>
               )}
+            </div>
             </div>
           </main>
         )}

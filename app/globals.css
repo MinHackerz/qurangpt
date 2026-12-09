@@ -331,18 +331,8 @@ body {
     @apply relative;
   }
 
-  .explanation-section::before {
-    content: '';
-    @apply absolute -left-4 top-0 w-1 h-full bg-gradient-to-b from-blue-400 to-blue-600 rounded-full opacity-30;
-  }
-
   .tafsir-section {
     @apply relative;
-  }
-
-  .tafsir-section::before {
-    content: '';
-    @apply absolute -left-4 top-0 w-1 h-full bg-gradient-to-b from-amber-400 to-amber-600 rounded-full opacity-30;
   }
 
   /* Animation for section headers */
